@@ -18,6 +18,7 @@ import { fmtCurrency } from "../format-money.js";
 import { EquityCurveChart } from "../components/EquityCurveChart.js";
 import { CalendarHeatmap } from "../components/CalendarHeatmap.js";
 import { SessionPnlChart } from "../components/SessionPnlChart.js";
+import { LearnCallout } from "../components/LearnCallout.js";
 import type {
   ComputedPersonaState,
   NavTab,
@@ -32,11 +33,13 @@ function pct(x: number | null): string {
 export function DashboardView({
   persona,
   palette,
+  learnMode,
   onNavigate,
   onInspectReceipts,
 }: {
   persona: ComputedPersonaState;
   palette: PaletteId;
+  learnMode: boolean;
   onNavigate: (tab: NavTab) => void;
   onInspectReceipts: (sel: ReceiptsSelection) => void;
 }) {
@@ -240,6 +243,11 @@ export function DashboardView({
       </div>
 
       {/* Hero Behavioral Aha! Strip */}
+      <LearnCallout
+        show={learnMode}
+        title="How to read your Trading Dashboard"
+        body="Profit Factor (gross wins ÷ gross losses) above 1.5 shows healthy edge; the dashed What-If line on the equity chart reveals how much higher your balance would be without your top tagged mistakes. Click any calendar day or habit card to drill straight into the source trades."
+      />
       {counterfactual && counterfactual.delta > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-primary/40 bg-primary/10 px-4 py-3">
           <div className="flex items-start gap-2.5">

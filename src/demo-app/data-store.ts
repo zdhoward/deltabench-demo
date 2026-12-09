@@ -412,6 +412,13 @@ export function computePersonaState(
   const usedTradeIds = new Set<string>();
 
   const findLinkedTrade = (entry: RawJournalEntry): Trade | null => {
+    if (entry.tradeId) {
+      const exact = trades.find((t) => t.id === entry.tradeId);
+      if (exact) {
+        usedTradeIds.add(exact.id);
+        return exact;
+      }
+    }
     const entryMs = Date.parse(entry.ts);
     const sameInstrument = trades.filter((t) => t.instrument === entry.instrument);
     if (sameInstrument.length === 0) return null;

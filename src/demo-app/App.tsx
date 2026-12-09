@@ -9,8 +9,10 @@ import {
   FileUp,
   FlaskConical,
   LayoutDashboard,
+  Lightbulb,
   PieChart,
   RotateCcw,
+  Search,
   Shield,
   TableProperties,
 } from "lucide-react";
@@ -25,6 +27,10 @@ import { GuidedTour, TOUR_STEPS } from "./components/GuidedTour.js";
 import { MethodologyModal } from "./components/MethodologyModal.js";
 import { PositionSizerModal } from "./components/PositionSizerModal.js";
 import { ReceiptsDrawer } from "./components/ReceiptsDrawer.js";
+import {
+  buildDefaultCommands,
+  CommandPalette,
+} from "./components/CommandPalette.js";
 import { DashboardView } from "./views/DashboardView.js";
 import { PortfolioView } from "./views/PortfolioView.js";
 import { TradesView } from "./views/TradesView.js";
@@ -86,8 +92,21 @@ export function App() {
   const [tourStep, setTourStep] = useState<number | null>(null);
   const [methodOpen, setMethodOpen] = useState<boolean>(false);
   const [sizerOpen, setSizerOpen] = useState<boolean>(false);
+  const [learnMode, setLearnMode] = useState<boolean>(true);
+  const [cmdOpen, setCmdOpen] = useState<boolean>(false);
 
   const activePersona = personas[activePersonaId] ?? Object.values(personas)[0]!;
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     const html = document.documentElement;
@@ -193,6 +212,37 @@ export function App() {
   const activeEquity =
     activePersona.meta.account.startingBalance + activePersona.stats.netPnl;
 
+  const unjournaledCount = useMemo(() => {
+    const jIds = new Set(
+      activePersona.journal
+        .map((j) => j.tradeId)
+        .filter((id): id is string => Boolean(id)),
+    );
+    return activePersona.trades.filter((t) => !jIds.has(t.id)).length;
+  }, [activePersona.journal, activePersona.trades]);
+
+  const commandItems = useMemo(
+    () =>
+      buildDefaultCommands({
+        navigate: setActiveTab,
+        selectPersona: (id) => {
+          setActivePersonaId(id);
+          setReceipts(null);
+        },
+        personas: rawBundles.map((b) => ({
+          id: b.meta.id,
+          name: b.meta.name,
+          accountName: b.meta.account.name,
+        })),
+        openSizer: () => setSizerOpen(true),
+        openMethodology: () => setMethodOpen(true),
+        startTour: () => openStep(0),
+        toggleLearn: () => setLearnMode((v) => !v),
+        setPalette,
+      }),
+    [openStep, rawBundles],
+  );
+
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       {/* Persistent Compliance Banner */}
@@ -204,6 +254,30 @@ export function App() {
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCmdOpen(true)}
+            title="Quick jump (Ctrl+K)"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2 py-1 font-mono text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
+          >
+            <Search className="h-3 w-3" />
+            <span>Jump</span>
+            <kbd className="rounded bg-surface-raised px-1 text-[10px]">Ctrl+K</kbd>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLearnMode((v) => !v)}
+            aria-pressed={learnMode}
+            title="Toggle plain-English learning callouts"
+            className={`inline-flex cursor-pointer items-center gap-1 rounded border px-2 py-1 font-mono text-[11px] transition-colors ${
+              learnMode
+                ? "border-primary/60 bg-primary/15 text-primary"
+                : "border-border bg-card text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Lightbulb className="h-3.5 w-3.5" />
+            Learn {learnMode ? "ON" : "OFF"}
+          </button>
           <button
             type="button"
             onClick={() => setSizerOpen(true)}
@@ -324,14 +398,24 @@ export function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex w-full cursor-pointer items-center gap-2.5 rounded px-2.5 py-2 text-left text-sm transition-colors ${
+                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2.5 py-2 text-left text-sm transition-colors ${
                     active
                       ? "bg-primary/15 font-medium text-primary"
                       : "text-muted-foreground hover:bg-accent hover:text-foreground"
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span>{item.label}</span>
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.id === "journal" && unjournaledCount > 0 ? (
+                    <span
+                      title={`${unjournaledCount} unjournaled trades waiting for debrief`}
+                      className="rounded-full bg-warning/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning tnum"
+                    >
+                      {unjournaledCount}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -367,6 +451,7 @@ export function App() {
               key={activePersona.meta.id}
               persona={activePersona}
               palette={palette}
+              learnMode={learnMode}
               onNavigate={setActiveTab}
               onInspectReceipts={setReceipts}
             />
@@ -375,6 +460,7 @@ export function App() {
               key={activePersona.meta.id}
               persona={activePersona}
               palette={palette}
+              learnMode={learnMode}
             />
           ) : activeTab === "trades" ? (
             <TradesView
@@ -383,20 +469,25 @@ export function App() {
             />
           ) : activeTab === "journal" ? (
             <JournalView
+              key={activePersona.meta.id}
               persona={activePersona}
+              learnMode={learnMode}
               onAddNote={handleAddJournalNote}
               onInspectReceipts={setReceipts}
+              onNavigate={setActiveTab}
             />
           ) : activeTab === "report" ? (
             <HabitReportView
               key={activePersona.meta.id}
               persona={activePersona}
               palette={palette}
+              learnMode={learnMode}
               onInspectReceipts={setReceipts}
             />
           ) : activeTab === "import" ? (
             <ImportView
               persona={activePersona}
+              learnMode={learnMode}
               onCommitFills={handleCommitFills}
               onNavigate={setActiveTab}
             />
@@ -405,6 +496,7 @@ export function App() {
               key={activePersona.meta.id}
               persona={activePersona}
               palette={palette}
+              learnMode={learnMode}
             />
           )}
         </main>
@@ -432,6 +524,12 @@ export function App() {
         stepIndex={tourStep}
         onStepChange={openStep}
         onClose={() => setTourStep(null)}
+      />
+
+      <CommandPalette
+        open={cmdOpen}
+        items={commandItems}
+        onClose={() => setCmdOpen(false)}
       />
     </div>
   );

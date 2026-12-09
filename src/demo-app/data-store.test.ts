@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   buildInitialPersonaStates,
+  computePersonaState,
+  getPersonaBundles,
   getSamples,
   previewCsvImport,
 } from "./data-store.js";
@@ -55,5 +57,36 @@ describe("demo-app data-store (S2)", () => {
       expect(preview.derivedTradesPreview.length, sample.id).toBeGreaterThan(0);
       expect(preview.dedupKeys.length, sample.id).toBe(preview.staged.fills.length);
     }
+  });
+
+  it("links an explicit tradeId debrief directly to an unjournaled trade and updates tradeTags", () => {
+    const raw = getPersonaBundles()[0]!;
+    const before = computePersonaState(raw);
+    const linkedBefore = new Set(
+      before.journal.map((j) => j.tradeId).filter(Boolean),
+    );
+    const unjournaled = before.trades.find((t) => !linkedBefore.has(t.id));
+    expect(unjournaled).toBeDefined();
+
+    const after = computePersonaState(raw, [], [
+      {
+        id: "test-debrief-1",
+        ts: unjournaled!.exitTs.toISOString(),
+        instrument: unjournaled!.instrument,
+        tradeIndex: 0,
+        tradeId: unjournaled!.id,
+        body: "Followed checklist cleanly.",
+        tags: ["followed-plan", "patience"],
+        conviction: 8,
+        phase: "post-trade",
+      },
+    ]);
+
+    const added = after.journal.find((j) => j.id === "test-debrief-1");
+    expect(added?.tradeId).toBe(unjournaled!.id);
+    expect(after.tradeTags.get(unjournaled!.id)).toEqual([
+      "followed-plan",
+      "patience",
+    ]);
   });
 });

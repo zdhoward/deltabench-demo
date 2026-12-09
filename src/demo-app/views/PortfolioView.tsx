@@ -24,6 +24,7 @@ import { xirr } from "../../metrics/catalog.js";
 import { fmtCompactCurrency, fmtCurrency } from "../format-money.js";
 import { EquityCurveChart } from "../components/EquityCurveChart.js";
 import { ProjectionChart } from "../components/ProjectionChart.js";
+import { LearnCallout } from "../components/LearnCallout.js";
 import type { ComputedPersonaState, PaletteId } from "../types.js";
 
 const DEFAULT_TARGETS: Record<string, Record<string, number>> = {
@@ -62,9 +63,11 @@ function bucketForInstrument(symbol: string, assetClass: string, personaId: stri
 export function PortfolioView({
   persona,
   palette,
+  learnMode,
 }: {
   persona: ComputedPersonaState;
   palette: PaletteId;
+  learnMode: boolean;
 }) {
   const currency = persona.meta.account.currency;
 
@@ -350,6 +353,12 @@ export function PortfolioView({
           Informational analytics only · not investment or tax advice
         </span>
       </div>
+
+      <LearnCallout
+        show={learnMode}
+        title="Benchmarking, XIRR & Multi-Currency Separation"
+        body="Index-100 compares your account and benchmark from a common 100 baseline so you can see relative performance clearly. XIRR adjusts for the exact dates of your deposits and withdrawals, and CAD/USD balances are never mixed into one fabricated total."
+      />
 
       {/* KPI Row: Benchmark Return, Volatility, XIRR, Holdings Value */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

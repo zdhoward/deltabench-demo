@@ -15,6 +15,8 @@ import { tagFamily } from "../../taxonomy/tags.js";
 import { fmtCurrency } from "../format-money.js";
 import { validateNumericClaims } from "../numeric-validator.js";
 import { EquityCurveChart } from "../components/EquityCurveChart.js";
+import { LearnCallout } from "../components/LearnCallout.js";
+import { RulesDisciplineCard } from "../components/RulesDisciplineCard.js";
 import type {
   ComputedPersonaState,
   PaletteId,
@@ -28,10 +30,12 @@ function pct(x: number | null): string {
 export function HabitReportView({
   persona,
   palette,
+  learnMode,
   onInspectReceipts,
 }: {
   persona: ComputedPersonaState;
   palette: PaletteId;
+  learnMode: boolean;
   onInspectReceipts: (sel: ReceiptsSelection) => void;
 }) {
   const currency = persona.meta.account.currency;
@@ -160,6 +164,12 @@ export function HabitReportView({
         </span>
       </div>
 
+      <LearnCallout
+        show={learnMode}
+        title="Turn recurring leaks into measurable fixes"
+        body="Most traders don't lack a strategy — they leak money through 1 or 2 emotional habits (revenge trading after a loss, sizing up on tilt, or chasing entries). Toggle mistake tags in the What-If simulator or adjust your personal trading rules below to see the exact dollar impact."
+      />
+
       {/* Interactive What-If Mistake Simulator */}
       <div className="rounded border border-primary/40 bg-card p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -256,7 +266,14 @@ export function HabitReportView({
         />
       </div>
 
-      {/* Live AI Numeric-Claim Guardrail Playground (AI Engineer Proof!) */}
+      {/* Personal Trading Rules, Compliance Replay & Discipline Rank */}
+      <RulesDisciplineCard
+        persona={persona}
+        learnMode={learnMode}
+        onInspectReceipts={onInspectReceipts}
+      />
+
+      {/* AI Coaching Summary & Live Numeric Claim Audit */}
       <div className="rounded border border-border bg-card p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">

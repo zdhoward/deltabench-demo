@@ -75,6 +75,7 @@ export interface RawJournalEntry {
   ts: string;
   instrument: string;
   tradeIndex: number;
+  tradeId?: string;
   body: string;
   tags: string[];
   conviction: number;

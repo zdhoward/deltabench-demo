@@ -11,14 +11,17 @@ import {
 import type { Fill } from "../../domain/types.js";
 import { fmtCurrency } from "../format-money.js";
 import { getSamples, previewCsvImport } from "../data-store.js";
+import { LearnCallout } from "../components/LearnCallout.js";
 import type { ComputedPersonaState, NavTab } from "../types.js";
 
 export function ImportView({
   persona,
+  learnMode,
   onCommitFills,
   onNavigate,
 }: {
   persona: ComputedPersonaState;
+  learnMode: boolean;
   onCommitFills: (newFills: Fill[]) => number;
   onNavigate: (tab: NavTab) => void;
 }) {
@@ -124,7 +127,13 @@ export function ImportView({
         </p>
       </div>
 
-      {/* Visual 4-Stage Pipeline Flow (Automation Engineer Proof) */}
+      <LearnCallout
+        show={learnMode}
+        title="Safe, repeatable daily broker imports"
+        body="Every CSV goes through a 4-stage pipeline before touching your ledger. Re-uploading the same export is completely safe — SHA-256 fingerprints skip duplicates automatically, and once you apply new fills, jump straight to your Journal Review Queue to debrief them."
+      />
+
+      {/* 4-Stage Import Pipeline Flow */}
       {preview && preview.ok ? (
         <div className="grid grid-cols-1 gap-2 rounded border border-border bg-card p-3.5 md:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr] md:items-center">
           <div className="rounded border border-border bg-surface-raised p-2.5">
@@ -327,13 +336,22 @@ export function ImportView({
               <CheckCircle2 className="h-4 w-4 text-primary" />
               {commitBanner}
             </span>
-            <button
-              type="button"
-              onClick={() => onNavigate("dashboard")}
-              className="cursor-pointer font-mono text-primary underline"
-            >
-              View Dashboard →
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigate("journal")}
+                className="cursor-pointer rounded bg-primary px-2.5 py-1 font-mono text-[11px] font-medium text-primary-foreground hover:opacity-90"
+              >
+                Debrief New Trades in Journal →
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate("dashboard")}
+                className="cursor-pointer font-mono text-primary hover:underline"
+              >
+                View Dashboard →
+              </button>
+            </div>
           </div>
         ) : null}
       </div>
