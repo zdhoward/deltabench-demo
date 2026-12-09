@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  BookMarked,
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
@@ -12,6 +13,11 @@ import {
 import { fmtCurrency } from "../format-money.js";
 import { ALL_TAGS, tagFamily } from "../../taxonomy/tags.js";
 import { LearnCallout } from "../components/LearnCallout.js";
+import {
+  defaultSetupsForPersona,
+  PlaybookPanel,
+  type PlaybookSetup,
+} from "../components/PlaybookPanel.js";
 import type {
   ComputedPersonaState,
   NavTab,
@@ -118,10 +124,14 @@ export function JournalView({
     });
   }, [persona.trades, journaledTradeIds, queueSort]);
 
-  const [mode, setMode] = useState<"queue" | "timeline">(
+  const [mode, setMode] = useState<"queue" | "timeline" | "playbook">(
     unjournaledTrades.length > 0 ? "queue" : "timeline",
   );
   const [selectedTradeId, setSelectedTradeId] = useState<string | null>(null);
+  const [setups, setSetups] = useState<PlaybookSetup[]>(() =>
+    defaultSetupsForPersona(persona.meta.id),
+  );
+  const [pickedSetupName, setPickedSetupName] = useState<string>("");
 
   const activeQueueTrade = useMemo(() => {
     if (unjournaledTrades.length === 0) return null;
@@ -180,15 +190,18 @@ export function JournalView({
     const validTags = pickedTags.filter((t) =>
       (ALL_TAGS as readonly string[]).includes(t),
     );
+    const setupPrefix = pickedSetupName ? `[Setup: ${pickedSetupName}] ` : "";
     const finalBody =
-      body.trim() ||
-      `${
-        processVerdict === "followed"
-          ? "Followed trading plan."
-          : processVerdict === "mixed"
-            ? "Partial execution — deviated on management."
-            : "Broke trading rules on this entry."
-      } Tagged: ${validTags.join(", ") || "none"}.`;
+      `${setupPrefix}${
+        body.trim() ||
+        `${
+          processVerdict === "followed"
+            ? "Followed trading plan."
+            : processVerdict === "mixed"
+              ? "Partial execution — deviated on management."
+              : "Broke trading rules on this entry."
+        } Tagged: ${validTags.join(", ") || "none"}.`
+      }`;
 
     const currentIdx = unjournaledTrades.findIndex(
       (t) => t.id === activeQueueTrade.id,
@@ -219,6 +232,7 @@ export function JournalView({
       )}) — Habit Report & Discipline Rank updated live.`,
     );
     setBody("");
+    setPickedSetupName("");
     setProcessVerdict("followed");
     setPickedTags(["followed-plan"]);
     setConviction(7);
@@ -347,6 +361,18 @@ export function JournalView({
             <BookOpen className="h-3.5 w-3.5" />
             Journal Timeline ({persona.journal.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setMode("playbook")}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-3 py-1.5 font-mono text-xs transition-colors ${
+              mode === "playbook"
+                ? "bg-primary text-primary-foreground font-medium"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <BookMarked className="h-3.5 w-3.5" />
+            My Playbook ({setups.length})
+          </button>
         </div>
       </div>
 
@@ -410,7 +436,15 @@ export function JournalView({
         </div>
       ) : null}
 
-      {mode === "queue" ? (
+      {mode === "playbook" ? (
+        <PlaybookPanel
+          persona={persona}
+          setups={setups}
+          learnMode={learnMode}
+          onAddSetup={(s) => setSetups((prev) => [...prev, s])}
+          onInspectReceipts={onInspectReceipts}
+        />
+      ) : mode === "queue" ? (
         unjournaledTrades.length === 0 || !activeQueueTrade ? (
           <div className="rounded border border-up/30 bg-card p-8 text-center">
             <CheckCircle2 className="mx-auto h-8 w-8 text-up" />
@@ -720,6 +754,30 @@ export function JournalView({
                           }`}
                         >
                           {tag}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="w-16 font-mono text-[10px] uppercase text-muted-foreground">
+                      Setup
+                    </span>
+                    {setups.map((s) => {
+                      const active = pickedSetupName === s.name;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() =>
+                            setPickedSetupName(active ? "" : s.name)
+                          }
+                          className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
+                            active
+                              ? "border-primary bg-primary/20 text-primary font-medium"
+                              : "border-border bg-surface-raised text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {s.name}
                         </button>
                       );
                     })}

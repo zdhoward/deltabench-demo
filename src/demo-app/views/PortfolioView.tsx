@@ -2,9 +2,11 @@ import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   Calculator,
+  Eye,
   Landmark,
   PieChart,
   Scale,
+  ShoppingCart,
   TrendingUp,
 } from "lucide-react";
 import {
@@ -25,6 +27,10 @@ import { fmtCompactCurrency, fmtCurrency } from "../format-money.js";
 import { EquityCurveChart } from "../components/EquityCurveChart.js";
 import { ProjectionChart } from "../components/ProjectionChart.js";
 import { LearnCallout } from "../components/LearnCallout.js";
+import { RebalanceStudioCard } from "../components/RebalanceStudioCard.js";
+import { TaxLossHarvestCard } from "../components/TaxLossHarvestCard.js";
+import { WatchlistRegimeCard } from "../components/WatchlistRegimeCard.js";
+import type { RebalanceSleeveInput, TaxLotInput } from "../investor-tools.js";
 import type { ComputedPersonaState, PaletteId } from "../types.js";
 
 const DEFAULT_TARGETS: Record<string, Record<string, number>> = {
@@ -70,6 +76,9 @@ export function PortfolioView({
   learnMode: boolean;
 }) {
   const currency = persona.meta.account.currency;
+  const [activeTab, setActiveTab] = useState<
+    "overview" | "rebalance" | "watchlist" | "tax"
+  >("overview");
 
   // Interactive target allocation weights (rebalance planner)
   const initialWeights = DEFAULT_TARGETS[persona.meta.id] ?? {
@@ -336,6 +345,207 @@ export function PortfolioView({
     return { symbol: targetSym, ledger, supFlags, isInvestorDemo: persona.meta.id === "jordan-investor" };
   }, [persona]);
 
+  // 6. Sleeves for Flexible Rebalancing Studio + Annual Dividend Dry Powder
+  const { rebalanceSleeves, annualDividends } = useMemo(() => {
+    const eq = Math.max(
+      10000,
+      persona.meta.account.startingBalance + persona.stats.netPnl,
+    );
+    const totalDivs = persona.cashByCurrency.reduce((s, c) => s + c.dividends, 0);
+    const annDiv = totalDivs > 0 ? Math.round(totalDivs * 4) : Math.round(eq * 0.018);
+
+    if (persona.meta.id === "jordan-investor") {
+      const valFor = (bucket: string, fallback: number) => {
+        const sum = allocationRows
+          .filter((r) => bucketForInstrument(r.holding.symbol, r.assetClass, persona.meta.id) === bucket)
+          .reduce((acc, r) => acc + Math.abs(r.holding.currentValue), 0);
+        return sum > 0 ? Math.round(sum) : fallback;
+      };
+      const sleeves: RebalanceSleeveInput[] = [
+        {
+          id: "core-etf",
+          label: "Core Global Equity ETFs (XEQT / VFV)",
+          kind: "index_etf",
+          currentValue: valFor("Core Equity ETFs", 52000),
+          targetPct: 50,
+          drawdownPct: -4.8,
+        },
+        {
+          id: "us-etf",
+          label: "US S&P 500 Index ETF (VOO)",
+          kind: "index_etf",
+          currentValue: valFor("US Index ETF (USD)", 21000),
+          targetPct: 25,
+          drawdownPct: -7.4,
+        },
+        {
+          id: "ca-banks",
+          label: "Canadian Bank Equity (RY)",
+          kind: "single_stock",
+          currentValue: valFor("Canadian Banks", 11000),
+          targetPct: 10,
+          drawdownPct: -3.6,
+        },
+        {
+          id: "gold-reserve",
+          label: "Gold & Defensive Buffer (GLD / ZAG)",
+          kind: "precious_metals",
+          currentValue: Math.max(valFor("Fixed Income", 10000), 12500),
+          targetPct: 15,
+          drawdownPct: 5.2,
+          isReserve: true,
+        },
+      ];
+      return { rebalanceSleeves: sleeves, annualDividends: annDiv };
+    }
+
+    const sleeves: RebalanceSleeveInput[] = [
+      {
+        id: "broad-idx",
+        label: "Broad Index ETFs (SPY / QQQ)",
+        kind: "index_etf",
+        currentValue: Math.round(eq * 0.54),
+        targetPct: 55,
+        drawdownPct: -6.2,
+      },
+      {
+        id: "active-eq",
+        label: "Active / Swing Positions",
+        kind: "single_stock",
+        currentValue: Math.round(eq * 0.28),
+        targetPct: 25,
+        drawdownPct: -4.5,
+      },
+      {
+        id: "metals-reserve",
+        label: "Gold / Cash Defensive Buffer",
+        kind: "precious_metals",
+        currentValue: Math.round(eq * 0.18),
+        targetPct: 20,
+        drawdownPct: 4.1,
+        isReserve: true,
+      },
+    ];
+    return { rebalanceSleeves: sleeves, annualDividends: annDiv };
+  }, [allocationRows, persona]);
+
+  // 7. Tax-Loss Harvest Lots (real underwater open lots + illustrative book when flat/green)
+  const harvestBook = useMemo(() => {
+    const realLosers: TaxLotInput[] = [];
+    for (const h of holdings) {
+      if (h.lastKnown < h.avgCost && h.qty > 0) {
+        realLosers.push({
+          id: `real-${h.symbol}`,
+          symbol: h.symbol,
+          name: persona.instruments.get(h.symbol)?.name ?? h.symbol,
+          currency: persona.instruments.get(h.symbol)?.currency ?? currency,
+          qty: h.qty,
+          avgCost: h.avgCost,
+          currentPrice: h.lastKnown,
+          pointValue: persona.instruments.get(h.symbol)?.pointValue ?? 1,
+          recentBuyWithin30d: false,
+          replacementCategory: "Broad Market Index ETF",
+        });
+      }
+    }
+    if (realLosers.length >= 2) {
+      return { lots: realLosers, isIllustrative: false };
+    }
+
+    const sampleLots: TaxLotInput[] =
+      currency === "CAD"
+        ? [
+            {
+              id: "lot-xic",
+              symbol: "XIC@TSX",
+              name: "iShares Core S&P/TSX Capped Composite",
+              currency: "CAD",
+              qty: 320,
+              avgCost: 41.8,
+              currentPrice: 36.9,
+              pointValue: 1,
+              recentBuyWithin30d: false,
+              replacementCategory: "Canadian Broad Equity (e.g., VCN / ZCN)",
+            },
+            {
+              id: "lot-vfv",
+              symbol: "VFV@TSX",
+              name: "Vanguard S&P 500 Index ETF (CAD)",
+              currency: "CAD",
+              qty: 110,
+              avgCost: 146.5,
+              currentPrice: 135.2,
+              pointValue: 1,
+              recentBuyWithin30d: true,
+              replacementCategory: "US Total Market Index (non-identical)",
+            },
+            {
+              id: "lot-zag",
+              symbol: "ZAG@TSX",
+              name: "BMO Aggregate Bond Index ETF",
+              currency: "CAD",
+              qty: 600,
+              avgCost: 14.95,
+              currentPrice: 13.65,
+              pointValue: 1,
+              recentBuyWithin30d: false,
+              replacementCategory: "Short/Mid Investment-Grade Bond ETF",
+            },
+            {
+              id: "lot-xef",
+              symbol: "XEF@TSX",
+              name: "iShares Core MSCI EAFE IMI Index ETF",
+              currency: "CAD",
+              qty: 180,
+              avgCost: 39.4,
+              currentPrice: 35.1,
+              pointValue: 1,
+              recentBuyWithin30d: false,
+              replacementCategory: "International Developed Broad ETF",
+            },
+          ]
+        : [
+            {
+              id: "lot-qqq",
+              symbol: "QQQ@NASDAQ",
+              name: "Invesco QQQ Trust (Nasdaq-100)",
+              currency: "USD",
+              qty: 45,
+              avgCost: 518.4,
+              currentPrice: 482.2,
+              pointValue: 1,
+              recentBuyWithin30d: false,
+              replacementCategory: "US Large-Cap Growth Index (non-identical)",
+            },
+            {
+              id: "lot-iwm",
+              symbol: "IWM@NYSE",
+              name: "iShares Russell 2000 ETF",
+              currency: "USD",
+              qty: 90,
+              avgCost: 234.0,
+              currentPrice: 215.5,
+              pointValue: 1,
+              recentBuyWithin30d: false,
+              replacementCategory: "US Small-Cap Broad Index (e.g., VB)",
+            },
+            {
+              id: "lot-tlt",
+              symbol: "TLT@NASDAQ",
+              name: "iShares 20+ Year Treasury Bond ETF",
+              currency: "USD",
+              qty: 120,
+              avgCost: 97.5,
+              currentPrice: 88.2,
+              pointValue: 1,
+              recentBuyWithin30d: true,
+              replacementCategory: "Intermediate Treasury ETF",
+            },
+          ];
+
+    return { lots: [...realLosers, ...sampleLots], isIllustrative: true };
+  }, [holdings, persona.instruments, currency]);
+
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -356,10 +566,101 @@ export function PortfolioView({
 
       <LearnCallout
         show={learnMode}
-        title="Benchmarking, XIRR & Multi-Currency Separation"
-        body="Index-100 compares your account and benchmark from a common 100 baseline so you can see relative performance clearly. XIRR adjusts for the exact dates of your deposits and withdrawals, and CAD/USD balances are never mixed into one fabricated total."
+        title="Benchmarking, Flexible Rebalancing & Tax Tools"
+        body="Use Overview to compare against benchmarks and model long-term compounding, Flexible Rebalancer for no-sell 'Buy the Discount' or Gold-reserve routing, Metals & Watchlist for SMA crossover alerts, and Tax-Loss Cart to plan year-end write-offs without tripping 30-day superficial-loss rules."
       />
 
+      {/* Focused Portfolio Tool Tabs */}
+      <div className="flex flex-wrap gap-1.5 border-b border-border pb-2">
+        {[
+          { id: "overview" as const, label: "Overview & Benchmark", icon: PieChart },
+          { id: "rebalance" as const, label: "Flexible Rebalancer", icon: Scale },
+          { id: "watchlist" as const, label: "Metals & Watchlist", icon: Eye },
+          { id: "tax" as const, label: "Tax-Loss Cart & ACB", icon: ShoppingCart },
+        ].map((t) => {
+          const Icon = t.icon;
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-3 py-1.5 font-mono text-xs transition-colors ${
+                active
+                  ? "bg-primary text-primary-foreground font-medium"
+                  : "border border-border bg-card text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === "rebalance" ? (
+        <RebalanceStudioCard
+          personaId={persona.meta.id}
+          currency={currency}
+          initialSleeves={rebalanceSleeves}
+          annualDividends={annualDividends}
+          learnMode={learnMode}
+        />
+      ) : activeTab === "watchlist" ? (
+        <WatchlistRegimeCard compact={false} learnMode={learnMode} />
+      ) : activeTab === "tax" ? (
+        <div className="space-y-4">
+          <TaxLossHarvestCard
+            accountName={persona.meta.account.name}
+            currency={currency}
+            lots={harvestBook.lots}
+            isIllustrativeBook={harvestBook.isIllustrative}
+            learnMode={learnMode}
+          />
+          <div className="rounded border border-border bg-card p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-sm font-semibold">
+                <Landmark className="h-4 w-4 text-primary" />
+                Canadian ACB Lot Ledger &amp; 30-Day Superficial-Loss Scan
+              </div>
+              <span className="font-mono text-[10px] text-muted-foreground">
+                Informational · not tax advice
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-3 font-mono text-xs tnum">
+              <div className="rounded bg-surface-raised p-2.5">
+                <div className="text-[10px] text-muted-foreground">Audited Symbol</div>
+                <div className="mt-0.5 font-semibold">{acbAudit.symbol}</div>
+              </div>
+              <div className="rounded bg-surface-raised p-2.5">
+                <div className="text-[10px] text-muted-foreground">Total ACB</div>
+                <div className="mt-0.5 font-semibold">
+                  {fmtCurrency(acbAudit.ledger.totalAcb, currency)}
+                </div>
+              </div>
+              <div className="rounded bg-surface-raised p-2.5">
+                <div className="text-[10px] text-muted-foreground">Cash Dividends</div>
+                <div className="mt-0.5 font-semibold text-up">
+                  {fmtCurrency(acbAudit.ledger.dividendsReceived, currency)}
+                </div>
+              </div>
+            </div>
+            {acbAudit.supFlags.length > 0 ? (
+              <div className="mt-3 rounded border border-warning/40 bg-warning/10 p-2.5 font-mono text-[11px] text-warning">
+                {acbAudit.isInvestorDemo ? "Illustrative VFV@TSX 30-day check: " : ""}
+                {acbAudit.supFlags[0]!.ts.toISOString().slice(0, 10)} ·{" "}
+                {fmtCurrency(acbAudit.supFlags[0]!.lossAmount, currency, { signed: true })} —{" "}
+                {acbAudit.supFlags[0]!.reason}
+              </div>
+            ) : (
+              <div className="mt-3 font-mono text-[11px] text-muted-foreground">
+                0 superficial-loss windows flagged on {acbAudit.symbol}.
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
       {/* KPI Row: Benchmark Return, Volatility, XIRR, Holdings Value */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded border border-border bg-card p-3.5">
@@ -837,6 +1138,8 @@ export function PortfolioView({
 
         <ProjectionChart projection={projection} currency={currency} />
       </div>
+        </>
+      )}
     </section>
   );
 }

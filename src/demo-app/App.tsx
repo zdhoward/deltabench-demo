@@ -26,6 +26,10 @@ import { fmtCurrency } from "./format-money.js";
 import { GuidedTour, TOUR_STEPS } from "./components/GuidedTour.js";
 import { MethodologyModal } from "./components/MethodologyModal.js";
 import { PositionSizerModal } from "./components/PositionSizerModal.js";
+import {
+  defaultSessionRiskPlan,
+  type SessionRiskPlan,
+} from "./components/PreMarketCheckInCard.js";
 import { ReceiptsDrawer } from "./components/ReceiptsDrawer.js";
 import {
   buildDefaultCommands,
@@ -94,8 +98,26 @@ export function App() {
   const [sizerOpen, setSizerOpen] = useState<boolean>(false);
   const [learnMode, setLearnMode] = useState<boolean>(true);
   const [cmdOpen, setCmdOpen] = useState<boolean>(false);
+  const [sessionPlans, setSessionPlans] = useState<
+    Record<string, SessionRiskPlan>
+  >(() => {
+    const map: Record<string, SessionRiskPlan> = {};
+    for (const b of rawBundles) {
+      map[b.meta.id] = defaultSessionRiskPlan(
+        b.meta.account.kind,
+        b.meta.account.startingBalance,
+      );
+    }
+    return map;
+  });
 
   const activePersona = personas[activePersonaId] ?? Object.values(personas)[0]!;
+  const activeSessionPlan =
+    sessionPlans[activePersona.meta.id] ??
+    defaultSessionRiskPlan(
+      activePersona.meta.account.kind,
+      activePersona.meta.account.startingBalance,
+    );
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -452,6 +474,14 @@ export function App() {
               persona={activePersona}
               palette={palette}
               learnMode={learnMode}
+              sessionPlan={activeSessionPlan}
+              onSessionPlanChange={(next) =>
+                setSessionPlans((prev) => ({
+                  ...prev,
+                  [activePersona.meta.id]: next,
+                }))
+              }
+              onOpenSizer={() => setSizerOpen(true)}
               onNavigate={setActiveTab}
               onInspectReceipts={setReceipts}
             />
@@ -517,6 +547,7 @@ export function App() {
         key={activePersona.meta.id}
         open={sizerOpen}
         persona={activePersona}
+        sessionPlan={activeSessionPlan}
         onClose={() => setSizerOpen(false)}
       />
 

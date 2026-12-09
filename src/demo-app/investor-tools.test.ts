@@ -1,0 +1,157 @@
+import { describe, expect, it } from "vitest";
+import {
+  autoSelectHarvestCart,
+  buildHarvestCandidates,
+  buildWatchlistRegimes,
+  computeFlexibleRebalance,
+  simulateRiskOfRuinPaths,
+  type RebalanceSleeveInput,
+  type TaxLotInput,
+} from "./investor-tools.js";
+
+const SAMPLE_SLEEVES: RebalanceSleeveInput[] = [
+  {
+    id: "core",
+    label: "Core Equity ETFs",
+    kind: "index_etf",
+    currentValue: 62000,
+    targetPct: 55,
+    drawdownPct: -6.5,
+  },
+  {
+    id: "us",
+    label: "US Index ETF",
+    kind: "index_etf",
+    currentValue: 18000,
+    targetPct: 25,
+    drawdownPct: -9.2,
+  },
+  {
+    id: "single",
+    label: "Canadian Bank Equity",
+    kind: "single_stock",
+    currentValue: 8000,
+    targetPct: 10,
+    drawdownPct: -4.0,
+  },
+  {
+    id: "gold",
+    label: "Gold / Defensive Reserve",
+    kind: "precious_metals",
+    currentValue: 12000,
+    targetPct: 10,
+    drawdownPct: 4.5,
+    isReserve: true,
+  },
+];
+
+describe("investor-tools pure engines", () => {
+  it("cash_discount rebalance makes zero sells and routes 100% of new cash into discounted sleeves", () => {
+    const res = computeFlexibleRebalance({
+      style: "cash_discount",
+      sleeves: SAMPLE_SLEEVES,
+      newCash: 2000,
+      driftThresholdPct: 5,
+      discountWeighting: "drawdown",
+      reserveRotatePct: 25,
+      equitiesDiscounted: true,
+    });
+
+    expect(res.totalSells).toBe(0);
+    expect(res.totalBuys).toBeCloseTo(2000, 1);
+    const usRow = res.rows.find((r) => r.id === "us")!;
+    const singleRow = res.rows.find((r) => r.id === "single")!;
+    expect(usRow.deltaDollars).toBeGreaterThan(singleRow.deltaDollars);
+    expect(singleRow.singleStockCaution).toBe(true);
+  });
+
+  it("reserve_rotation deploys reserve into discounted equities when equities are down and tops up reserve when markets are strong", () => {
+    const dip = computeFlexibleRebalance({
+      style: "reserve_rotation",
+      sleeves: SAMPLE_SLEEVES,
+      newCash: 1000,
+      driftThresholdPct: 5,
+      discountWeighting: "drawdown",
+      reserveRotatePct: 25,
+      equitiesDiscounted: true,
+    });
+    const goldDip = dip.rows.find((r) => r.id === "gold")!;
+    expect(goldDip.deltaDollars).toBeCloseTo(-3000, 1);
+    expect(dip.totalBuys).toBeCloseTo(4000, 1);
+
+    const boom = computeFlexibleRebalance({
+      style: "reserve_rotation",
+      sleeves: SAMPLE_SLEEVES,
+      newCash: 1000,
+      driftThresholdPct: 5,
+      discountWeighting: "drift",
+      reserveRotatePct: 25,
+      equitiesDiscounted: false,
+    });
+    const goldBoom = boom.rows.find((r) => r.id === "gold")!;
+    expect(goldBoom.deltaDollars).toBeGreaterThan(0);
+    expect(boom.totalSells).toBe(0);
+  });
+
+  it("builds deterministic watchlist regimes with precious metals and broad indices", () => {
+    const r1 = buildWatchlistRegimes(20, 50);
+    const r2 = buildWatchlistRegimes(20, 50);
+    expect(r1).toEqual(r2);
+    expect(r1.some((a) => a.group === "metals")).toBe(true);
+    expect(r1.some((a) => a.group === "indices")).toBe(true);
+    expect(r1.some((a) => a.ruleAlert !== null)).toBe(true);
+  });
+
+  it("packs year-end tax-loss harvest cart skipping superficial-loss lots by default", () => {
+    const lots: TaxLotInput[] = [
+      {
+        id: "lot-1",
+        symbol: "VFV@TSX",
+        name: "S&P 500 CAD ETF",
+        currency: "CAD",
+        qty: 100,
+        avgCost: 140,
+        currentPrice: 125,
+        pointValue: 1,
+        recentBuyWithin30d: true,
+        replacementCategory: "US Large-Cap Broad Index",
+      },
+      {
+        id: "lot-2",
+        symbol: "XIC@TSX",
+        name: "Canada Total Market ETF",
+        currency: "CAD",
+        qty: 200,
+        avgCost: 42,
+        currentPrice: 36,
+        pointValue: 1,
+        recentBuyWithin30d: false,
+        replacementCategory: "Canadian Broad Equity",
+      },
+    ];
+    const candidates = buildHarvestCandidates(lots);
+    expect(candidates.length).toBe(2);
+    const cart = autoSelectHarvestCart(candidates, 600, true);
+    expect(cart["lot-1"]).toBeUndefined();
+    expect(cart["lot-2"]).toBe(100);
+  });
+
+  it("shows much lower tail drawdown at 1% risk than 6% risk in 100-trade sandbox", () => {
+    const safe = simulateRiskOfRuinPaths({
+      startingEquity: 25000,
+      riskPct: 1,
+      winRatePct: 50,
+      rewardToRisk: 1.5,
+      seed: 42,
+    });
+    const reckless = simulateRiskOfRuinPaths({
+      startingEquity: 25000,
+      riskPct: 6,
+      winRatePct: 50,
+      rewardToRisk: 1.5,
+      seed: 42,
+    });
+    expect(safe.maxDdP95Pct).toBeLessThan(reckless.maxDdP95Pct);
+    expect(safe.ruinProbPct).toBeLessThanOrEqual(reckless.ruinProbPct);
+  });
+});

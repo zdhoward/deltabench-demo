@@ -19,6 +19,11 @@ import { EquityCurveChart } from "../components/EquityCurveChart.js";
 import { CalendarHeatmap } from "../components/CalendarHeatmap.js";
 import { SessionPnlChart } from "../components/SessionPnlChart.js";
 import { LearnCallout } from "../components/LearnCallout.js";
+import {
+  PreMarketCheckInCard,
+  type SessionRiskPlan,
+} from "../components/PreMarketCheckInCard.js";
+import { WatchlistRegimeCard } from "../components/WatchlistRegimeCard.js";
 import type {
   ComputedPersonaState,
   NavTab,
@@ -34,12 +39,18 @@ export function DashboardView({
   persona,
   palette,
   learnMode,
+  sessionPlan,
+  onSessionPlanChange,
+  onOpenSizer,
   onNavigate,
   onInspectReceipts,
 }: {
   persona: ComputedPersonaState;
   palette: PaletteId;
   learnMode: boolean;
+  sessionPlan: SessionRiskPlan;
+  onSessionPlanChange: (next: SessionRiskPlan) => void;
+  onOpenSizer: () => void;
   onNavigate: (tab: NavTab) => void;
   onInspectReceipts: (sel: ReceiptsSelection) => void;
 }) {
@@ -243,6 +254,18 @@ export function DashboardView({
       </div>
 
       {/* Hero Behavioral Aha! Strip */}
+      <PreMarketCheckInCard
+        plan={sessionPlan}
+        currency={currency}
+        onChange={onSessionPlanChange}
+        onOpenSizer={onOpenSizer}
+      />
+
+      <WatchlistRegimeCard
+        compact={true}
+        onOpenPortfolio={() => onNavigate("portfolio")}
+      />
+
       <LearnCallout
         show={learnMode}
         title="How to read your Trading Dashboard"
