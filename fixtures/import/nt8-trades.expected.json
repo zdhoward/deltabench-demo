@@ -1,0 +1,17 @@
+{
+  "source": "synthetic (SPEC D7): built from the NT8 adapter header signature; replace with a real export when the founder provides one",
+  "rows": 13,
+  "tradeCount": 7,
+  "grossPnl": 520.5,
+  "commissionTotal": 25.36,
+  "netPnl": 495.14,
+  "trades": [
+    { "instrument": "ES@CME",    "direction": "long",  "qty": 1, "entry": 6000.00,  "exit": 6004.00,  "gross": 200,   "net": 195.92 },
+    { "instrument": "MNQ@CME",   "direction": "short", "qty": 2, "entry": 21000.00, "exit": 20990.00, "gross": 40,    "net": 37.92 },
+    { "instrument": "CL@NYMEX",  "direction": "long",  "qty": 1, "entry": 60.50,    "exit": 60.30,    "gross": -200,  "net": -205.00 },
+    { "instrument": "GC@COMEX",  "direction": "long",  "qty": 1, "entry": 2400.0,   "exit": 2405.0,   "gross": 500,   "net": 495.00 },
+    { "instrument": "ES@CME",    "direction": "long",  "qty": 1, "entry": 6010.00,  "exit": 6012.00,  "gross": 100,   "net": 95.92 },
+    { "instrument": "ES@CME",    "direction": "long",  "qty": 1, "entry": 6010.00,  "exit": 6008.00,  "gross": -100,  "net": -104.08 },
+    { "instrument": "MNQ@CME",   "direction": "long",  "qty": 1, "entry": 21050.00, "exit": 21040.25, "gross": -19.5, "net": -20.54 }
+  ]
+}

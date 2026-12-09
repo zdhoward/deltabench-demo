@@ -1,0 +1,11 @@
+{
+  "rows": 4,
+  "tradeCount": 2,
+  "grossPnl": 80,
+  "commissionTotal": 1.86,
+  "netPnl": 78.14,
+  "trades": [
+    { "instrument": "MES@CME", "direction": "long",  "qty": 2, "entry": 6000, "exit": 6003, "gross": 30, "net": 28.76 },
+    { "instrument": "MES@CME", "direction": "short", "qty": 1, "entry": 6100, "exit": 6090, "gross": 50, "net": 49.38 }
+  ]
+}
