@@ -230,12 +230,11 @@ export function BacktestView({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            Backtest & Validation Lab
+            Strategy Lab
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Deterministic next-bar-open backtester, purged/embargoed walk-forward
-            folds, and 4-axis Monte Carlo perturbation running live in your
-            browser on synthetic EOD bars.
+            Deterministic next-bar-open backtesting, purged/embargoed walk-forward
+            folds, and 4-axis Monte Carlo perturbation over EOD bar series.
           </p>
         </div>
         <span className="rounded border border-warning/40 bg-warning/10 px-2.5 py-1 font-mono text-[11px] uppercase text-warning">

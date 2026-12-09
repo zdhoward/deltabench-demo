@@ -266,7 +266,7 @@ export function HabitReportView({
               <ShieldAlert className="h-4 w-4 text-down" />
             )}
             <h2 className="text-base font-semibold">
-              AI Guardrail Inspector — Mechanical Hallucination Rejection
+              AI Coaching Summary · Numeric Claim Audit
             </h2>
           </div>
           <button
@@ -279,8 +279,8 @@ export function HabitReportView({
             }`}
           >
             {injectHallucination
-              ? "Restore Grounded AI Output"
-              : "Inject Hallucinated Number (Test Guardrail)"}
+              ? "Restore Verified Summary"
+              : "Simulate Bad AI Output (Test Guardrail)"}
           </button>
         </div>
 

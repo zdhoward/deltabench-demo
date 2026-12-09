@@ -562,13 +562,53 @@ export function PortfolioView({
 
           {exposure.length === 0 ? (
             <p className="rounded bg-surface-raised p-3 text-xs text-muted-foreground">
-              No open positions in {persona.meta.name}&apos;s account (intraday flat).
-              Switch to <strong>Jordan Patel</strong> or <strong>Maya Chen</strong> in
-              the sidebar to inspect live multi-currency CAD/USD holdings and
-              concentration alerts.
+              No open positions in {persona.meta.account.name} (intraday flat).
+              Switch to <strong>Questrade TFSA + Margin</strong> or{" "}
+              <strong>IBKR Margin Swing</strong> in the sidebar to inspect live
+              multi-currency holdings and concentration alerts.
             </p>
           ) : (
             <div className="space-y-3">
+              {/* Visual Holdings Allocation Stacked Bar (largestRemainderAllocation -> 100.0%) */}
+              {allocationRows.length > 0 ? (
+                <div className="space-y-1.5 rounded border border-border bg-surface-raised p-2.5">
+                  <div className="flex items-center justify-between font-mono text-[10px] uppercase text-muted-foreground">
+                    <span>Holdings Weight Breakdown</span>
+                    <span>Sum: 100.0%</span>
+                  </div>
+                  <div className="flex h-3 w-full overflow-hidden rounded-sm bg-background">
+                    {allocationRows.map((row, idx) => {
+                      const colors = [
+                        "bg-chart-1",
+                        "bg-chart-3",
+                        "bg-chart-4",
+                        "bg-chart-6",
+                        "bg-chart-7",
+                        "bg-chart-2",
+                      ];
+                      return (
+                        <div
+                          key={row.holding.symbol}
+                          className={`h-full ${colors[idx % colors.length]}`}
+                          style={{ width: `${row.weightPct.toFixed(1)}%` }}
+                          title={`${row.holding.symbol}: ${row.weightPct.toFixed(1)}%`}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] text-muted-foreground">
+                    {allocationRows.map((row) => (
+                      <span key={row.holding.symbol}>
+                        <strong className="text-foreground">
+                          {row.holding.symbol.split("@")[0]}
+                        </strong>{" "}
+                        {row.weightPct.toFixed(1)}%
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
               {exposure.map((sleeve) => (
                 <div
                   key={sleeve.currency}

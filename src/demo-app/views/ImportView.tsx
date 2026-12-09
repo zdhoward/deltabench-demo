@@ -115,12 +115,12 @@ export function ImportView({
     <section className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">
-          Client-Side CSV Import Pipeline
+          Broker Import
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Runs DeltaBench&apos;s production parser, column auto-detector, DST-aware
-          timezone converter, SHA-256 content-hash deduplicator, and FIFO reversal
-          matcher directly in your browser.
+          Stage NinjaTrader 8 or generic CSV exports with automatic column
+          detection, DST-aware timezone normalization, SHA-256 deduplication,
+          and FIFO reversal matching.
         </p>
       </div>
 
@@ -278,7 +278,7 @@ export function ImportView({
               className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-down/50 bg-down/10 px-3 py-1.5 font-mono text-xs text-down hover:bg-down/20"
             >
               <AlertOctagon className="h-3.5 w-3.5" />
-              Inject Bad Rows (Test Quarantine)
+              Test Error Quarantine
             </button>
             <button
               type="button"
@@ -296,7 +296,7 @@ export function ImportView({
             disabled={!preview || !preview.ok || !preview.data.staged.canCommit}
             className="cursor-pointer rounded bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Apply to Demo Session ({persona.meta.name})
+            Apply to {persona.meta.account.name}
           </button>
         </div>
 

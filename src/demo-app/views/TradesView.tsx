@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { Download, Search } from "lucide-react";
+import { csvCell, csvRow, csvText } from "../../lib/csv.js";
 import { fmtCurrency } from "../format-money.js";
 import { pipDistance } from "../../forex/pips.js";
 import type { ComputedPersonaState, ReceiptsSelection } from "../types.js";
@@ -68,6 +69,50 @@ export function TradesView({
 
   const sumNet = filtered.reduce((s, t) => s + t.netPnl, 0);
 
+  function handleExportCsv() {
+    const header = csvRow([
+      "LocalDate",
+      "Instrument",
+      "Direction",
+      "Qty",
+      "EntryPrice",
+      "ExitPrice",
+      "GrossPnl",
+      "Commission",
+      "Fees",
+      "NetPnl",
+      "RMultiple",
+      "Tags",
+    ]);
+    const body = filtered
+      .map((t) =>
+        csvRow([
+          csvCell(persona.tradeLocalDates.get(t.id) ?? ""),
+          csvText(t.instrument),
+          csvCell(t.direction),
+          csvCell(t.qty),
+          csvCell(t.entryPrice),
+          csvCell(t.exitPrice),
+          csvCell(t.grossPnl),
+          csvCell(t.commission),
+          csvCell(t.fees),
+          csvCell(t.netPnl),
+          csvCell(t.rMultiple),
+          csvText((persona.tradeTags.get(t.id) ?? []).join(";")),
+        ]),
+      )
+      .join("");
+    const blob = new Blob([`\uFEFF${header}${body}`], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `deltabench-trades-${persona.meta.id}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -78,11 +123,22 @@ export function TradesView({
             any row to open its full receipt and linked journal note.
           </p>
         </div>
-        <div className="font-mono text-sm tnum">
-          Showing <strong>{filtered.length}</strong> of {persona.trades.length} ·{" "}
-          <span className={sumNet >= 0 ? "text-up" : "text-down"}>
-            {fmtCurrency(sumNet, currency, { signed: true })}
-          </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="font-mono text-sm tnum">
+            Showing <strong>{filtered.length}</strong> of {persona.trades.length} ·{" "}
+            <span className={sumNet >= 0 ? "text-up" : "text-down"}>
+              {fmtCurrency(sumNet, currency, { signed: true })}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={filtered.length === 0}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2.5 py-1 font-mono text-xs text-foreground hover:border-primary disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5 text-primary" />
+            Export CSV
+          </button>
         </div>
       </div>
 

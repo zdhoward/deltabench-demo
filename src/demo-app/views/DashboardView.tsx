@@ -7,7 +7,12 @@ import {
   TrendingUp,
   Wallet,
 } from "lucide-react";
-import { realizedEquityCurve } from "../../metrics/catalog.js";
+import {
+  computeStats,
+  drawdownStats,
+  realizedEquityCurve,
+} from "../../metrics/catalog.js";
+import { calendarByLocalDay } from "../../metrics/local-calendar.js";
 import { pipDistance } from "../../forex/pips.js";
 import { fmtCurrency } from "../format-money.js";
 import { EquityCurveChart } from "../components/EquityCurveChart.js";
@@ -37,15 +42,52 @@ export function DashboardView({
 }) {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [showCounterfactual, setShowCounterfactual] = useState<boolean>(true);
+  const [windowDays, setWindowDays] = useState<"all" | 60 | 30>("all");
+  const [symbolFilter, setSymbolFilter] = useState<string>("all");
   const currency = persona.meta.account.currency;
+
+  const symbols = useMemo(
+    () => ["all", ...[...new Set(persona.trades.map((t) => t.instrument))].sort()],
+    [persona.trades],
+  );
+
+  const scoped = useMemo(() => {
+    const latestMs =
+      persona.trades.length > 0
+        ? Math.max(...persona.trades.map((t) => t.exitTs.getTime()))
+        : 0;
+    const cutoffMs =
+      windowDays === "all" ? 0 : latestMs - windowDays * 24 * 60 * 60 * 1000;
+
+    const trades = persona.trades.filter((t) => {
+      if (symbolFilter !== "all" && t.instrument !== symbolFilter) return false;
+      if (cutoffMs > 0 && t.exitTs.getTime() < cutoffMs) return false;
+      return true;
+    });
+
+    const stats = computeStats(trades);
+    const eq = realizedEquityCurve(
+      trades,
+      [],
+      persona.meta.account.startingBalance,
+    );
+    const dd = drawdownStats(eq);
+    const calendarDays = calendarByLocalDay(
+      trades.map((t) => ({
+        localDate: persona.tradeLocalDates.get(t.id) ?? "",
+        netPnl: t.netPnl,
+      })),
+    );
+    return { trades, stats, equityCurve: eq, drawdown: dd, calendarDays };
+  }, [persona, windowDays, symbolFilter]);
 
   const equityInput = useMemo(
     () =>
-      persona.equityCurve.map((pt) => ({
+      scoped.equityCurve.map((pt) => ({
         ts: pt.ts.toISOString(),
         equity: pt.equity,
       })),
-    [persona.equityCurve],
+    [scoped.equityCurve],
   );
 
   // Compute counterfactual equity curve skipping all trades tagged with top negative mistake tags
@@ -57,7 +99,7 @@ export function DashboardView({
     if (negMistakeTags.length === 0) return null;
 
     const removedIds: string[] = [];
-    const keptTrades = persona.trades.filter((t) => {
+    const keptTrades = scoped.trades.filter((t) => {
       const tags = persona.tradeTags.get(t.id) ?? [];
       const hasMistake = negMistakeTags.some((mt) => tags.includes(mt));
       if (hasMistake) {
@@ -69,7 +111,7 @@ export function DashboardView({
     if (removedIds.length === 0) return null;
 
     const cfNet = keptTrades.reduce((s, t) => s + t.netPnl, 0);
-    const delta = cfNet - persona.stats.netPnl;
+    const delta = cfNet - scoped.stats.netPnl;
     const cfCurve = realizedEquityCurve(
       keptTrades,
       [],
@@ -86,18 +128,18 @@ export function DashboardView({
       delta,
       cfCurve,
     };
-  }, [persona]);
+  }, [persona, scoped]);
 
   const selectedDayTrades = useMemo(() => {
     if (!selectedDay) return [];
-    return persona.trades.filter(
+    return scoped.trades.filter(
       (t) => persona.tradeLocalDates.get(t.id) === selectedDay,
     );
-  }, [persona.trades, persona.tradeLocalDates, selectedDay]);
+  }, [scoped.trades, persona.tradeLocalDates, selectedDay]);
 
   const assetBreakdown = useMemo(() => {
     const counts = new Map<string, { trades: number; netPnl: number }>();
-    for (const t of persona.trades) {
+    for (const t of scoped.trades) {
       const ac = persona.instruments.get(t.instrument)?.assetClass ?? "other";
       const cur = counts.get(ac) ?? { trades: 0, netPnl: 0 };
       cur.trades += 1;
@@ -105,14 +147,14 @@ export function DashboardView({
       counts.set(ac, cur);
     }
     return [...counts.entries()].sort((a, b) => b[1].trades - a[1].trades);
-  }, [persona.trades, persona.instruments]);
+  }, [scoped.trades, persona.instruments]);
 
   const pfDisplay =
-    persona.stats.profitFactor === null
+    scoped.stats.profitFactor === null
       ? "—"
-      : persona.stats.profitFactor === Infinity
+      : scoped.stats.profitFactor === Infinity
         ? "∞"
-        : persona.stats.profitFactor.toFixed(2);
+        : scoped.stats.profitFactor.toFixed(2);
 
   return (
     <section className="space-y-4">
@@ -142,6 +184,61 @@ export function DashboardView({
         </div>
       </div>
 
+      {/* Interactive Scope Filter Bar (Time Window + Instrument) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-card px-3.5 py-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 font-mono text-[10px] uppercase text-muted-foreground">
+            Range
+          </span>
+          {(
+            [
+              { id: "all", label: "All Time" },
+              { id: 60, label: "Last 60d" },
+              { id: 30, label: "Last 30d" },
+            ] as const
+          ).map((r) => (
+            <button
+              key={String(r.id)}
+              type="button"
+              onClick={() => {
+                setWindowDays(r.id);
+                setSelectedDay(null);
+              }}
+              className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
+                windowDays === r.id
+                  ? "border-primary bg-primary/15 text-primary"
+                  : "border-border bg-surface-raised text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 font-mono text-[10px] uppercase text-muted-foreground">
+            Symbol
+          </span>
+          {symbols.map((sym) => (
+            <button
+              key={sym}
+              type="button"
+              onClick={() => {
+                setSymbolFilter(sym);
+                setSelectedDay(null);
+              }}
+              className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
+                symbolFilter === sym
+                  ? "border-primary bg-primary/15 text-primary"
+                  : "border-border bg-surface-raised text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {sym === "all" ? "All" : sym.split("@")[0]}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Hero Behavioral Aha! Strip */}
       {counterfactual && counterfactual.delta > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-primary/40 bg-primary/10 px-4 py-3">
@@ -161,7 +258,7 @@ export function DashboardView({
               </span>{" "}
               moves Net P&L from{" "}
               <span className="font-mono font-semibold tnum">
-                {fmtCurrency(persona.stats.netPnl, currency, { signed: true })}
+                {fmtCurrency(scoped.stats.netPnl, currency, { signed: true })}
               </span>{" "}
               to{" "}
               <span className="font-mono font-semibold text-up tnum">
@@ -205,23 +302,23 @@ export function DashboardView({
           <div className="text-xs text-muted-foreground">Realized Net P&L</div>
           <div
             className={`mt-1 font-mono text-lg font-semibold tnum ${
-              persona.stats.netPnl >= 0 ? "text-up" : "text-down"
+              scoped.stats.netPnl >= 0 ? "text-up" : "text-down"
             }`}
           >
-            {fmtCurrency(persona.stats.netPnl, currency, { signed: true })}
+            {fmtCurrency(scoped.stats.netPnl, currency, { signed: true })}
           </div>
           <div className="mt-0.5 font-mono text-[11px] text-muted-foreground tnum">
-            gross {fmtCurrency(persona.stats.grossPnl, currency, { signed: true })}
+            gross {fmtCurrency(scoped.stats.grossPnl, currency, { signed: true })}
           </div>
         </div>
 
         <div className="rounded border border-border bg-card p-3.5">
           <div className="text-xs text-muted-foreground">Win Rate</div>
           <div className="mt-1 font-mono text-lg font-semibold tnum">
-            {pct(persona.stats.winRate)}
+            {pct(scoped.stats.winRate)}
           </div>
           <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-            {persona.stats.wins}W · {persona.stats.losses}L · {persona.stats.scratches}S
+            {scoped.stats.wins}W · {scoped.stats.losses}L · {scoped.stats.scratches}S
           </div>
         </div>
 
@@ -232,27 +329,27 @@ export function DashboardView({
           </div>
           <div className="mt-0.5 font-mono text-[11px] text-muted-foreground tnum">
             exp{" "}
-            {persona.stats.expectancyDollars === null
+            {scoped.stats.expectancyDollars === null
               ? "—"
-              : fmtCurrency(persona.stats.expectancyDollars, currency, { signed: true })}
+              : fmtCurrency(scoped.stats.expectancyDollars, currency, { signed: true })}
           </div>
         </div>
 
         <div className="rounded border border-border bg-card p-3.5">
           <div className="text-xs text-muted-foreground">Max Drawdown</div>
           <div className="mt-1 font-mono text-lg font-semibold text-down tnum">
-            -{fmtCurrency(persona.drawdown.maxDrawdownAbs, currency)}
+            -{fmtCurrency(scoped.drawdown.maxDrawdownAbs, currency)}
           </div>
           <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-            {(persona.drawdown.maxDrawdown * 100).toFixed(2)}% peak-to-trough
+            {(scoped.drawdown.maxDrawdown * 100).toFixed(2)}% peak-to-trough
           </div>
         </div>
 
         <div className="rounded border border-border bg-card p-3.5">
           <div className="text-xs text-muted-foreground">Closed Trades</div>
           <div className="mt-1 flex items-baseline gap-2 font-mono text-lg font-semibold tnum">
-            <span>{persona.stats.count}</span>
-            {persona.stats.count < 30 ? (
+            <span>{scoped.stats.count}</span>
+            {scoped.stats.count < 30 ? (
               <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] text-warning">
                 low N
               </span>
@@ -438,7 +535,7 @@ export function DashboardView({
               {fmtCurrency(persona.meta.account.startingBalance, currency)} →{" "}
               <strong className="text-foreground">
                 {fmtCurrency(
-                  persona.meta.account.startingBalance + persona.stats.netPnl,
+                  persona.meta.account.startingBalance + scoped.stats.netPnl,
                   currency,
                 )}
               </strong>
@@ -462,7 +559,7 @@ export function DashboardView({
 
       {/* Session / Time-of-Day & Day-of-Week P&L Charts */}
       <SessionPnlChart
-        trades={persona.trades}
+        trades={scoped.trades}
         timeZone={persona.meta.account.timeZone}
         currency={currency}
       />
@@ -478,7 +575,7 @@ export function DashboardView({
           </span>
         </div>
         <CalendarHeatmap
-          calendar={persona.calendarDays}
+          calendar={scoped.calendarDays}
           currency={currency}
           selectedDate={selectedDay}
           onSelect={(date) =>

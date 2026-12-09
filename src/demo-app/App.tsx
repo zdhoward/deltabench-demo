@@ -3,13 +3,15 @@ import {
   Activity,
   BarChart3,
   BookOpen,
+  BookOpenCheck,
+  Calculator,
   Compass,
-  Cpu,
   FileUp,
   FlaskConical,
   LayoutDashboard,
   PieChart,
   RotateCcw,
+  Shield,
   TableProperties,
 } from "lucide-react";
 import type { Fill } from "../domain/types.js";
@@ -18,12 +20,10 @@ import {
   computePersonaState,
   getPersonaBundles,
 } from "./data-store.js";
-import { ArchitectureModal } from "./components/ArchitectureModal.js";
-import {
-  GuidedTour,
-  TOUR_TRACKS,
-  type TourTrack,
-} from "./components/GuidedTour.js";
+import { fmtCurrency } from "./format-money.js";
+import { GuidedTour, TOUR_STEPS } from "./components/GuidedTour.js";
+import { MethodologyModal } from "./components/MethodologyModal.js";
+import { PositionSizerModal } from "./components/PositionSizerModal.js";
 import { ReceiptsDrawer } from "./components/ReceiptsDrawer.js";
 import { DashboardView } from "./views/DashboardView.js";
 import { PortfolioView } from "./views/PortfolioView.js";
@@ -46,12 +46,12 @@ const NAV_ITEMS: readonly {
   icon: typeof LayoutDashboard;
 }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "portfolio", label: "Portfolio & Bench", icon: PieChart },
+  { id: "portfolio", label: "Portfolio", icon: PieChart },
   { id: "trades", label: "Trades", icon: TableProperties },
   { id: "journal", label: "Journal", icon: BookOpen },
   { id: "report", label: "Habit Report", icon: BarChart3 },
-  { id: "import", label: "Import CSV", icon: FileUp },
-  { id: "backtest", label: "Backtest & Val", icon: FlaskConical },
+  { id: "import", label: "Import", icon: FileUp },
+  { id: "backtest", label: "Strategy Lab", icon: FlaskConical },
 ];
 
 const PALETTES: readonly {
@@ -83,9 +83,9 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
   const [palette, setPalette] = useState<PaletteId>("carbon");
   const [receipts, setReceipts] = useState<ReceiptsSelection | null>(null);
-  const [tourTrack, setTourTrack] = useState<TourTrack>("trader");
   const [tourStep, setTourStep] = useState<number | null>(null);
-  const [archOpen, setArchOpen] = useState<boolean>(false);
+  const [methodOpen, setMethodOpen] = useState<boolean>(false);
+  const [sizerOpen, setSizerOpen] = useState<boolean>(false);
 
   const activePersona = personas[activePersonaId] ?? Object.values(personas)[0]!;
 
@@ -159,11 +159,9 @@ export function App() {
   );
 
   const openStep = useCallback(
-    (idx: number, trackOverride?: TourTrack) => {
-      const resolvedTrack = trackOverride ?? tourTrack;
-      const step = TOUR_TRACKS[resolvedTrack][idx];
+    (idx: number) => {
+      const step = TOUR_STEPS[idx];
       if (!step) return;
-      setTourTrack(resolvedTrack);
       setTourStep(idx);
       const targetPersonaId = step.personaId ?? activePersonaId;
       if (step.personaId) {
@@ -181,7 +179,7 @@ export function App() {
             .map((t) => t.id);
           setReceipts({
             title: `Mistake Tag: ${topMistake.tag}`,
-            subtitle: `Guided tour receipt · ${topMistake.occurrences} source trades behind this finding`,
+            subtitle: `${topMistake.occurrences} source trades behind this finding`,
             tradeIds: ids,
           });
         }
@@ -189,12 +187,15 @@ export function App() {
         setReceipts(null);
       }
     },
-    [activePersona, activePersonaId, personas, tourTrack],
+    [activePersona, activePersonaId, personas],
   );
+
+  const activeEquity =
+    activePersona.meta.account.startingBalance + activePersona.stats.netPnl;
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      {/* Persistent Compliance & Demo Banner (S5) */}
+      {/* Persistent Compliance Banner */}
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-raised px-4 py-2 text-xs">
         <div className="flex items-center gap-2 font-mono">
           <span className="h-2 w-2 rounded-full bg-up" aria-hidden="true" />
@@ -205,19 +206,27 @@ export function App() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => openStep(0, "trader")}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-primary/60 bg-primary/15 px-2.5 py-1 font-mono text-[11px] font-medium text-primary hover:bg-primary/25"
+            onClick={() => setSizerOpen(true)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-foreground hover:border-primary"
           >
-            <Compass className="h-3.5 w-3.5" />
-            Guided Tour
+            <Calculator className="h-3.5 w-3.5 text-primary" />
+            Position Sizer
           </button>
           <button
             type="button"
-            onClick={() => setArchOpen(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-foreground hover:border-primary"
+            onClick={() => openStep(0)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-primary/60 bg-primary/15 px-2.5 py-1 font-mono text-[11px] font-medium text-primary hover:bg-primary/25"
           >
-            <Cpu className="h-3.5 w-3.5 text-primary" />
-            Architecture & Code
+            <Compass className="h-3.5 w-3.5" />
+            Product Tour
+          </button>
+          <button
+            type="button"
+            onClick={() => setMethodOpen(true)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
+          >
+            <BookOpenCheck className="h-3.5 w-3.5" />
+            Methodology
           </button>
           {hasSessionEdits ? (
             <button
@@ -258,15 +267,15 @@ export function App() {
                 DeltaBench
               </div>
               <div className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                Pure Engines · Static Showcase
+                Trading &amp; Portfolio Terminal
               </div>
             </div>
           </div>
 
-          {/* Persona Selector */}
+          {/* Account Workspace Switcher */}
           <div className="mb-5 space-y-1.5">
             <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-              Demo Persona
+              Account Workspace
             </div>
             <div className="space-y-1.5">
               {rawBundles.map((b) => {
@@ -287,14 +296,14 @@ export function App() {
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-xs font-semibold text-foreground">
-                        {b.meta.name}
+                        {b.meta.account.name}
                       </span>
                       <span className="font-mono text-[10px] text-muted-foreground">
                         {b.meta.account.currency}
                       </span>
                     </div>
                     <div className="mt-0.5 text-[11px] text-muted-foreground">
-                      {b.meta.role}
+                      {b.meta.name} · {b.meta.role}
                     </div>
                   </button>
                 );
@@ -328,25 +337,25 @@ export function App() {
             })}
           </nav>
 
-          {/* Quick Engineer Tour Shortcut */}
-          <div className="mt-6 space-y-2 rounded border border-border bg-surface-raised p-3 font-mono text-[10px] leading-relaxed text-muted-foreground">
-            <div className="font-semibold text-foreground">
-              Client-Side Engines (439 tests)
+          {/* Active Account Summary & Local Privacy Status */}
+          <div className="mt-6 space-y-2.5 rounded border border-border bg-surface-raised p-3">
+            <div className="flex items-center justify-between font-mono text-[10px] uppercase text-muted-foreground">
+              <span>Account Equity</span>
+              <span className="text-up">LIVE</span>
             </div>
-            <div>
-              • 100% static — zero backend calls
-              <br />
-              • FIFO matching w/ reversals
-              <br />
-              • AI numeric-claim guardrail
-              <br />• Portfolio ACB, XIRR & drift
+            <div className="font-mono text-base font-semibold tnum">
+              {fmtCurrency(activeEquity, activePersona.meta.account.currency)}
+            </div>
+            <div className="flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+              <Shield className="h-3 w-3 shrink-0 text-primary" />
+              <span>Local browser compute · Zero upload</span>
             </div>
             <button
               type="button"
-              onClick={() => openStep(0, "engineer")}
-              className="w-full cursor-pointer rounded border border-primary/40 bg-primary/10 px-2 py-1 text-center font-mono text-[10px] text-primary hover:bg-primary/20"
+              onClick={() => setSizerOpen(true)}
+              className="w-full cursor-pointer rounded border border-border bg-card px-2 py-1.5 text-center font-mono text-[11px] text-foreground hover:border-primary"
             >
-              Tour for Hiring Managers →
+              Open Position Sizer
             </button>
           </div>
         </aside>
@@ -355,6 +364,7 @@ export function App() {
         <main className="min-w-0 flex-1 p-4 md:p-6">
           {activeTab === "dashboard" ? (
             <DashboardView
+              key={activePersona.meta.id}
               persona={activePersona}
               palette={palette}
               onNavigate={setActiveTab}
@@ -406,17 +416,21 @@ export function App() {
         onClose={() => setReceipts(null)}
       />
 
-      <ArchitectureModal
-        open={archOpen}
-        onClose={() => setArchOpen(false)}
-        onStartEngineerTour={() => openStep(0, "engineer")}
+      <MethodologyModal
+        open={methodOpen}
+        onClose={() => setMethodOpen(false)}
+      />
+
+      <PositionSizerModal
+        key={activePersona.meta.id}
+        open={sizerOpen}
+        persona={activePersona}
+        onClose={() => setSizerOpen(false)}
       />
 
       <GuidedTour
-        track={tourTrack}
         stepIndex={tourStep}
-        onTrackChange={(next) => openStep(0, next)}
-        onStepChange={(idx) => openStep(idx)}
+        onStepChange={openStep}
         onClose={() => setTourStep(null)}
       />
     </div>
