@@ -7,7 +7,9 @@ import {
   buildHarvestCandidates,
   buildWatchlistRegimes,
   computeAssetRatioRegime,
+  computeEventCalibration,
   computeFlexibleRebalance,
+  computeUnifiedNetWorth,
   simulateRiskOfRuinPaths,
   type RebalanceSleeveInput,
   type TaxLotInput,
@@ -237,5 +239,47 @@ describe("investor-tools pure engines", () => {
     ]);
     expect(fixed.inefficientCount).toBe(0);
     expect(fixed.score).toBe(100);
+  });
+
+  it("computes unified net worth with liquid/illiquid toggle and event-contract probability calibration", () => {
+    const items = [
+      {
+        id: "c1",
+        name: "BTC Cold Storage",
+        venue: "Ledger",
+        category: "crypto" as const,
+        costBasis: 6000,
+        currentMark: 9500,
+        liquid: true,
+        lastUpdated: "2026-01-20",
+      },
+      {
+        id: "p1",
+        name: "PSA 10 Base Set Collection",
+        venue: "Vault",
+        category: "collectibles" as const,
+        costBasis: 3200,
+        currentMark: 4800,
+        liquid: false,
+        lastUpdated: "2026-01-15",
+      },
+    ];
+    const withAlt = computeUnifiedNetWorth(100000, items, true);
+    expect(withAlt.totalNetWorth).toBe(114300);
+    expect(withAlt.liquidTotal).toBe(109500);
+    expect(withAlt.illiquidTotal).toBe(4800);
+
+    const liquidOnly = computeUnifiedNetWorth(100000, items, false);
+    expect(liquidOnly.totalNetWorth).toBe(109500);
+    expect(liquidOnly.illiquidPct).toBe(0);
+
+    const bands = computeEventCalibration([
+      { id: "e1", market: "Fed Hold", entryProbPct: 85, won: true, stake: 100, netPnl: 17.6 },
+      { id: "e2", market: "CPI Beat", entryProbPct: 85, won: false, stake: 100, netPnl: -100 },
+    ]);
+    const high = bands.find((b) => b.label.includes(">80%"))!;
+    expect(high.count).toBe(2);
+    expect(high.actualWinPct).toBe(50);
+    expect(high.edgePp).toBe(-35);
   });
 });

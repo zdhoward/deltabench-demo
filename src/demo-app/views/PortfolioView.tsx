@@ -4,6 +4,7 @@ import {
   Calculator,
   Eye,
   Landmark,
+  Layers,
   PieChart,
   Scale,
   ShoppingCart,
@@ -31,6 +32,7 @@ import { RebalanceStudioCard } from "../components/RebalanceStudioCard.js";
 import { TaxLossHarvestCard } from "../components/TaxLossHarvestCard.js";
 import { WatchlistRegimeCard } from "../components/WatchlistRegimeCard.js";
 import { AccountLocationCard } from "../components/AccountLocationCard.js";
+import { AlternativesNetWorthCard } from "../components/AlternativesNetWorthCard.js";
 import type { RebalanceSleeveInput, TaxLotInput } from "../investor-tools.js";
 import type { ComputedPersonaState, PaletteId } from "../types.js";
 
@@ -78,7 +80,7 @@ export function PortfolioView({
 }) {
   const currency = persona.meta.account.currency;
   const [activeTab, setActiveTab] = useState<
-    "overview" | "rebalance" | "watchlist" | "tax"
+    "overview" | "rebalance" | "watchlist" | "tax" | "alternatives"
   >("overview");
 
   // Interactive target allocation weights (rebalance planner)
@@ -592,6 +594,7 @@ export function PortfolioView({
           { id: "rebalance" as const, label: "Flexible Rebalancer", icon: Scale },
           { id: "watchlist" as const, label: "Metals & Watchlist", icon: Eye },
           { id: "tax" as const, label: "Tax-Loss Cart & ACB", icon: ShoppingCart },
+          { id: "alternatives" as const, label: "Net Worth & Alts", icon: Layers },
         ].map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -623,6 +626,17 @@ export function PortfolioView({
         />
       ) : activeTab === "watchlist" ? (
         <WatchlistRegimeCard compact={false} learnMode={learnMode} />
+      ) : activeTab === "alternatives" ? (
+        <AlternativesNetWorthCard
+          coreLiquidEquity={Math.max(
+            0,
+            totalHoldingsValue > 0
+              ? totalHoldingsValue
+              : persona.meta.account.startingBalance + persona.stats.netPnl,
+          )}
+          currency={currency}
+          learnMode={learnMode}
+        />
       ) : activeTab === "tax" ? (
         <div className="space-y-4">
           <TaxLossHarvestCard

@@ -1117,3 +1117,176 @@ export function auditAccountLocations(
     inefficientCount,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Unified Net Worth & Alternative / Digital Assets + Event Calibration
+// ---------------------------------------------------------------------------
+
+export type AlternativeCategory =
+  | "crypto"
+  | "event_contracts"
+  | "physical_metals"
+  | "collectibles"
+  | "digital_items"
+  | "fractional_alt";
+
+export interface AlternativeAssetItem {
+  id: string;
+  name: string;
+  venue: string;
+  category: AlternativeCategory;
+  costBasis: number;
+  currentMark: number;
+  liquid: boolean;
+  lastUpdated: string;
+}
+
+export interface NetWorthCategoryRow {
+  key: string;
+  label: string;
+  value: number;
+  pct: number;
+  liquid: boolean;
+}
+
+export interface UnifiedNetWorthSummary {
+  totalNetWorth: number;
+  liquidTotal: number;
+  illiquidTotal: number;
+  illiquidPct: number;
+  altUnrealizedPnl: number;
+  byCategory: NetWorthCategoryRow[];
+}
+
+const ALT_LABELS: Record<AlternativeCategory, string> = {
+  crypto: "Crypto (Spot / Cold Storage)",
+  event_contracts: "Event Contracts (Polymarket / Kalshi)",
+  physical_metals: "Physical Gold & Silver Bullion",
+  collectibles: "Collectibles (Graded Cards / Memorabilia)",
+  digital_items: "Digital Items (Steam / CS2 / NFTs)",
+  fractional_alt: "Fractional Alternatives (Art / Private)",
+};
+
+export function computeUnifiedNetWorth(
+  coreLiquidEquity: number,
+  items: AlternativeAssetItem[],
+  includeIlliquid: boolean,
+): UnifiedNetWorthSummary {
+  const safeCore = Math.max(0, r2(coreLiquidEquity));
+  let liquidAlt = 0;
+  let illiquidAlt = 0;
+  let altUnrealizedPnl = 0;
+
+  const bucketTotals = new Map<string, { label: string; value: number; liquid: boolean }>();
+  bucketTotals.set("core", {
+    label: "Core Trading & Index Portfolio",
+    value: safeCore,
+    liquid: true,
+  });
+
+  for (const item of items) {
+    const val = Math.max(0, item.currentMark);
+    if (item.liquid) {
+      liquidAlt = r2(liquidAlt + val);
+    } else {
+      illiquidAlt = r2(illiquidAlt + val);
+    }
+    if (item.liquid || includeIlliquid) {
+      altUnrealizedPnl = r2(altUnrealizedPnl + (val - item.costBasis));
+      const existing = bucketTotals.get(item.category);
+      if (existing) {
+        existing.value = r2(existing.value + val);
+      } else {
+        bucketTotals.set(item.category, {
+          label: ALT_LABELS[item.category],
+          value: r2(val),
+          liquid: item.liquid,
+        });
+      }
+    }
+  }
+
+  const liquidTotal = r2(safeCore + liquidAlt);
+  const totalNetWorth = includeIlliquid ? r2(liquidTotal + illiquidAlt) : liquidTotal;
+  const illiquidPct =
+    totalNetWorth > 0 && includeIlliquid
+      ? r2((illiquidAlt / totalNetWorth) * 100)
+      : 0;
+
+  const byCategory: NetWorthCategoryRow[] = [...bucketTotals.entries()]
+    .map(([key, b]) => ({
+      key,
+      label: b.label,
+      value: b.value,
+      pct: totalNetWorth > 0 ? r2((b.value / totalNetWorth) * 100) : 0,
+      liquid: b.liquid,
+    }))
+    .sort((a, b) => b.value - a.value);
+
+  return {
+    totalNetWorth,
+    liquidTotal,
+    illiquidTotal: r2(illiquidAlt),
+    illiquidPct,
+    altUnrealizedPnl,
+    byCategory,
+  };
+}
+
+export interface EventContractRecord {
+  id: string;
+  market: string;
+  entryProbPct: number; // 1..99
+  won: boolean;
+  stake: number;
+  netPnl: number;
+}
+
+export interface EventCalibrationBand {
+  label: string;
+  count: number;
+  avgImpliedPct: number;
+  actualWinPct: number;
+  edgePp: number; // actual - implied
+  netPnl: number;
+}
+
+export function computeEventCalibration(
+  records: EventContractRecord[],
+): EventCalibrationBand[] {
+  const bands: { label: string; min: number; max: number }[] = [
+    { label: "Longshots (<40%)", min: 0, max: 40 },
+    { label: "Coinflip (40–60%)", min: 40, max: 60 },
+    { label: "Favorites (60–80%)", min: 60, max: 80 },
+    { label: "High Conviction (>80%)", min: 80, max: 101 },
+  ];
+
+  return bands.map((b) => {
+    const matched = records.filter(
+      (r) => r.entryProbPct >= b.min && r.entryProbPct < b.max,
+    );
+    if (matched.length === 0) {
+      return {
+        label: b.label,
+        count: 0,
+        avgImpliedPct: 0,
+        actualWinPct: 0,
+        edgePp: 0,
+        netPnl: 0,
+      };
+    }
+    const avgImplied =
+      matched.reduce((s, r) => s + r.entryProbPct, 0) / matched.length;
+    const wins = matched.filter((r) => r.won).length;
+    const actualWin = (wins / matched.length) * 100;
+    const netPnl = matched.reduce((s, r) => s + r.netPnl, 0);
+    return {
+      label: b.label,
+      count: matched.length,
+      avgImpliedPct: r2(avgImplied),
+      actualWinPct: r2(actualWin),
+      edgePp: r2(actualWin - avgImplied),
+      netPnl: r2(netPnl),
+    };
+  });
+}
