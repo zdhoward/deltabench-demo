@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  auditAccountLocations,
   autoSelectHarvestCart,
+  buildContributionShoppingList,
+  buildCustomWatchlistAsset,
   buildHarvestCandidates,
   buildWatchlistRegimes,
+  computeAssetRatioRegime,
   computeFlexibleRebalance,
   simulateRiskOfRuinPaths,
   type RebalanceSleeveInput,
@@ -153,5 +157,85 @@ describe("investor-tools pure engines", () => {
     });
     expect(safe.maxDdP95Pct).toBeLessThan(reckless.maxDdP95Pct);
     expect(safe.ruinProbPct).toBeLessThanOrEqual(reckless.ruinProbPct);
+  });
+
+  it("converts rebalance dollar deltas into exact whole-share broker order tickets with leftover cash", () => {
+    const sleevesWithPrices: RebalanceSleeveInput[] = SAMPLE_SLEEVES.map((s) => ({
+      ...s,
+      ticker: s.id.toUpperCase(),
+      unitPrice: s.id === "us" ? 500 : 40,
+    }));
+    const plan = computeFlexibleRebalance({
+      style: "cash_discount",
+      sleeves: sleevesWithPrices,
+      newCash: 2000,
+      driftThresholdPct: 5,
+      discountWeighting: "drawdown",
+      reserveRotatePct: 25,
+      equitiesDiscounted: true,
+    });
+    const list = buildContributionShoppingList(plan.rows, sleevesWithPrices);
+    expect(list.tickets.length).toBeGreaterThan(0);
+    expect(list.tickets.every((t) => t.side === "BUY")).toBe(true);
+    expect(list.totalBuySpend + list.unallocatedCash).toBeCloseTo(2000, 1);
+  });
+
+  it("computes relative-strength GLD/SPY ratio and deterministic custom watchlist tickers", () => {
+    const base = buildWatchlistRegimes(20, 50);
+    const gld = base.find((a) => a.symbol === "GLD")!;
+    const spy = base.find((a) => a.symbol === "SPY")!;
+    const ratio = computeAssetRatioRegime(gld, spy, 20, 50);
+    expect(ratio.pairLabel).toBe("GLD / SPY");
+    expect(ratio.percentile140d).toBeGreaterThanOrEqual(0);
+    expect(ratio.percentile140d).toBeLessThanOrEqual(100);
+
+    const custom1 = buildCustomWatchlistAsset("xgd", "Global Gold ETF", "metals", 20, 50);
+    const custom2 = buildCustomWatchlistAsset("XGD", "Global Gold ETF", "metals", 20, 50);
+    expect(custom1.symbol).toBe("XGD");
+    expect(custom1.closes).toEqual(custom2.closes);
+  });
+
+  it("flags US-listed ETF in TFSA and bonds in taxable Margin in Canada account-location audit", () => {
+    const bad = auditAccountLocations([
+      {
+        id: "1",
+        symbol: "VOO",
+        name: "Vanguard S&P 500 (US-listed)",
+        value: 20000,
+        profile: "us_listed_etf",
+        account: "TFSA",
+      },
+      {
+        id: "2",
+        symbol: "ZAG",
+        name: "BMO Aggregate Bond",
+        value: 10000,
+        profile: "fixed_income_bond",
+        account: "MARGIN",
+      },
+    ]);
+    expect(bad.inefficientCount).toBe(2);
+    expect(bad.score).toBe(0);
+
+    const fixed = auditAccountLocations([
+      {
+        id: "1",
+        symbol: "VOO",
+        name: "Vanguard S&P 500 (US-listed)",
+        value: 20000,
+        profile: "us_listed_etf",
+        account: "RRSP",
+      },
+      {
+        id: "2",
+        symbol: "ZAG",
+        name: "BMO Aggregate Bond",
+        value: 10000,
+        profile: "fixed_income_bond",
+        account: "TFSA",
+      },
+    ]);
+    expect(fixed.inefficientCount).toBe(0);
+    expect(fixed.score).toBe(100);
   });
 });

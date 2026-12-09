@@ -1,11 +1,89 @@
 import { useMemo, useState } from "react";
-import { Bell, Eye, TrendingDown, TrendingUp } from "lucide-react";
 import {
+  ArrowLeftRight,
+  Bell,
+  Eye,
+  Plus,
+  TrendingDown,
+  TrendingUp,
+  X,
+} from "lucide-react";
+import {
+  buildCustomWatchlistAsset,
   buildWatchlistRegimes,
+  computeAssetRatioRegime,
+  type AssetRatioRegime,
   type WatchlistAssetRegime,
   type WatchlistGroup,
 } from "../investor-tools.js";
 import { LearnCallout } from "./LearnCallout.js";
+
+const RATIO_PAIRS: readonly {
+  id: string;
+  num: string;
+  den: string;
+  label: string;
+}[] = [
+  { id: "GLD/SPY", num: "GLD", den: "SPY", label: "GLD / SPY (Gold vs S&P 500)" },
+  { id: "SLV/SPY", num: "SLV", den: "SPY", label: "SLV / SPY (Silver vs S&P 500)" },
+  { id: "GLD/QQQ", num: "GLD", den: "QQQ", label: "GLD / QQQ (Gold vs Nasdaq)" },
+  { id: "GLD/XEQT", num: "GLD", den: "XEQT", label: "GLD / XEQT (Gold vs All-Equity)" },
+  { id: "GLD/ZAG", num: "GLD", den: "ZAG", label: "GLD / ZAG (Gold vs Bonds)" },
+];
+
+function RatioChartSvg({ ratio }: { ratio: AssetRatioRegime }) {
+  const w = 460;
+  const h = 92;
+  const vals = ratio.ratios.slice(-90);
+  const fast = ratio.fastSmaSeries.slice(-90);
+  const slow = ratio.slowSmaSeries.slice(-90);
+
+  const all = [
+    ...vals,
+    ...fast.filter((x): x is number => x !== null),
+    ...slow.filter((x): x is number => x !== null),
+  ];
+  const min = Math.min(...all);
+  const max = Math.max(...all);
+  const range = Math.max(0.0001, max - min);
+  const x = (i: number) => (i / Math.max(1, vals.length - 1)) * w;
+  const y = (v: number) => h - 6 - ((v - min) / range) * (h - 12);
+
+  const toPath = (arr: (number | null)[]) => {
+    let d = "";
+    for (let i = 0; i < arr.length; i++) {
+      const v = arr[i];
+      if (v === null || v === undefined) continue;
+      d += `${d === "" ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)} `;
+    }
+    return d;
+  };
+
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="h-24 w-full rounded bg-background/60">
+      <path
+        d={toPath(vals)}
+        fill="none"
+        stroke="var(--muted-foreground)"
+        strokeOpacity={0.5}
+        strokeWidth={1.25}
+      />
+      <path
+        d={toPath(slow)}
+        fill="none"
+        stroke="var(--warning)"
+        strokeDasharray="4 3"
+        strokeWidth={1.5}
+      />
+      <path
+        d={toPath(fast)}
+        fill="none"
+        stroke={ratio.regime === "above" ? "var(--up)" : "var(--down)"}
+        strokeWidth={2}
+      />
+    </svg>
+  );
+}
 
 function RegimeSparkline({ asset }: { asset: WatchlistAssetRegime }) {
   const w = 160;
@@ -73,11 +151,58 @@ export function WatchlistRegimeCard({
   const [group, setGroup] = useState<"all" | WatchlistGroup>("all");
   const [shortPeriod, setShortPeriod] = useState(20);
   const [longPeriod, setLongPeriod] = useState(50);
+  const [ratioPairId, setRatioPairId] = useState<string>("GLD/SPY");
+  const [customSpecs, setCustomSpecs] = useState<
+    { symbol: string; name: string; group: WatchlistGroup }[]
+  >([]);
+  const [newTicker, setNewTicker] = useState("");
+  const [newGroup, setNewGroup] = useState<WatchlistGroup>("metals");
 
-  const assets = useMemo(
+  const baseAssets = useMemo(
     () => buildWatchlistRegimes(shortPeriod, longPeriod),
     [shortPeriod, longPeriod],
   );
+
+  const customAssets = useMemo(
+    () =>
+      customSpecs.map((s) =>
+        buildCustomWatchlistAsset(s.symbol, s.name, s.group, shortPeriod, longPeriod),
+      ),
+    [customSpecs, shortPeriod, longPeriod],
+  );
+
+  const assets = useMemo(
+    () => [...baseAssets, ...customAssets],
+    [baseAssets, customAssets],
+  );
+
+  const customSymbols = useMemo(
+    () => new Set(customSpecs.map((s) => s.symbol)),
+    [customSpecs],
+  );
+
+  const ratioRegime = useMemo(() => {
+    const spec = RATIO_PAIRS.find((p) => p.id === ratioPairId) ?? RATIO_PAIRS[0]!;
+    const num = assets.find((a) => a.symbol === spec.num);
+    const den = assets.find((a) => a.symbol === spec.den);
+    if (!num || !den) return null;
+    return computeAssetRatioRegime(num, den, shortPeriod, longPeriod);
+  }, [assets, ratioPairId, shortPeriod, longPeriod]);
+
+  function handleAddTicker(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = newTicker.trim().toUpperCase().replace(/[^A-Z0-9.-]/g, "");
+    if (!cleaned) return;
+    if (assets.some((a) => a.symbol === cleaned)) {
+      setNewTicker("");
+      return;
+    }
+    setCustomSpecs((prev) => [
+      ...prev,
+      { symbol: cleaned, name: `${cleaned} Watchlist`, group: newGroup },
+    ]);
+    setNewTicker("");
+  }
 
   const visible = useMemo(() => {
     if (compact) return assets.slice(0, 5);
@@ -242,6 +367,114 @@ export function WatchlistRegimeCard({
         </div>
       </div>
 
+      {/* Relative-Strength Ratio Card (e.g., Gold vs S&P 500) */}
+      {ratioRegime ? (
+        <div className="space-y-2.5 rounded border border-primary/35 bg-surface-raised p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ArrowLeftRight className="h-4 w-4 text-primary" />
+              <span className="text-sm font-semibold">
+                Relative-Strength Ratio Tracker ({ratioRegime.pairLabel})
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {RATIO_PAIRS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setRatioPairId(p.id)}
+                  className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[10px] ${
+                    ratioPairId === p.id
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {p.id}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_250px] lg:items-center">
+            <RatioChartSvg ratio={ratioRegime} />
+            <div className="space-y-2 font-mono text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Current Ratio</span>
+                <span className="font-semibold tnum">
+                  {ratioRegime.lastRatio.toFixed(4)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">
+                  {shortPeriod}d / {longPeriod}d Spread
+                </span>
+                <span
+                  className={`font-semibold tnum ${
+                    ratioRegime.spreadPct >= 0 ? "text-up" : "text-down"
+                  }`}
+                >
+                  {ratioRegime.spreadPct >= 0 ? "+" : ""}
+                  {ratioRegime.spreadPct.toFixed(1)}%
+                </span>
+              </div>
+              <div className="space-y-1">
+                <div className="flex justify-between text-[10px] text-muted-foreground">
+                  <span>140d Range Percentile</span>
+                  <span className="font-semibold text-foreground tnum">
+                    {ratioRegime.percentile140d}th pct
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-background">
+                  <div
+                    className="h-full bg-primary"
+                    style={{ width: `${ratioRegime.percentile140d}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <p className="text-xs text-muted-foreground">
+            {ratioRegime.interpretation}
+          </p>
+        </div>
+      ) : null}
+
+      {/* Add Custom Symbol to Watchlist */}
+      <form
+        onSubmit={handleAddTicker}
+        className="flex flex-wrap items-center gap-2 rounded border border-border bg-surface-raised px-3 py-2"
+      >
+        <span className="font-mono text-[11px] font-semibold text-muted-foreground">
+          Add Custom Symbol:
+        </span>
+        <input
+          type="text"
+          value={newTicker}
+          onChange={(e) => setNewTicker(e.target.value)}
+          placeholder="Ticker (e.g., XGD, PHYS, VCN, TLT)"
+          className="w-48 rounded border border-input bg-background px-2 py-1 font-mono text-xs uppercase"
+        />
+        <select
+          aria-label="Custom symbol group"
+          value={newGroup}
+          onChange={(e) => setNewGroup(e.target.value as WatchlistGroup)}
+          className="rounded border border-input bg-background px-2 py-1 font-mono text-xs"
+        >
+          <option value="metals">Precious Metals</option>
+          <option value="indices">Broad Indices</option>
+          <option value="defensive">Defensive / Bonds</option>
+        </select>
+        <button
+          type="submit"
+          disabled={!newTicker.trim()}
+          className="inline-flex cursor-pointer items-center gap-1 rounded bg-primary px-2.5 py-1 font-mono text-[11px] font-medium text-primary-foreground disabled:opacity-40"
+        >
+          <Plus className="h-3 w-3" />
+          Track Symbol
+        </button>
+      </form>
+
       {/* Asset Cards with Dual-SMA Sparklines */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {visible.map((a) => (
@@ -256,6 +489,20 @@ export function WatchlistRegimeCard({
                   <span className="rounded bg-card px-1.5 py-0.5 text-[9px] uppercase text-muted-foreground">
                     {a.group}
                   </span>
+                  {customSymbols.has(a.symbol) ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCustomSpecs((prev) =>
+                          prev.filter((s) => s.symbol !== a.symbol),
+                        )
+                      }
+                      aria-label={`Remove ${a.symbol}`}
+                      className="cursor-pointer rounded p-0.5 text-muted-foreground hover:text-down"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  ) : null}
                 </div>
                 <div className="text-xs text-muted-foreground">{a.name}</div>
               </div>

@@ -13,6 +13,8 @@ export type AssetSleeveKind = "index_etf" | "single_stock" | "precious_metals" |
 export interface RebalanceSleeveInput {
   id: string;
   label: string;
+  ticker?: string;
+  unitPrice?: number;
   kind: AssetSleeveKind;
   currentValue: number;
   targetPct: number; // 0..100 (normalized internally)
@@ -419,7 +421,7 @@ function rollingSma(values: number[], period: number): (number | null)[] {
   for (let i = 0; i < values.length; i++) {
     sum += values[i]!;
     if (i >= period) sum -= values[i - period]!;
-    if (i >= period - 1) out[i] = r2(sum / period);
+    if (i >= period - 1) out[i] = Math.round((sum / period) * 10000) / 10000;
   }
   return out;
 }
@@ -666,5 +668,452 @@ export function simulateRiskOfRuinPaths(params: {
     maxDdP95Pct: r2(q(maxDds, 0.95)),
     ruinProbPct: r2((ruined / paths) * 100),
     samplePaths,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Payday / Contribution Auto-Router (Exact Whole-Share Shopping List)
+// ---------------------------------------------------------------------------
+
+export interface ShareOrderTicket {
+  sleeveId: string;
+  label: string;
+  ticker: string;
+  side: "BUY" | "SELL";
+  unitPrice: number;
+  targetDollars: number;
+  wholeShares: number;
+  estimatedTotal: number;
+  leftoverDollars: number;
+}
+
+export interface ContributionShoppingList {
+  tickets: ShareOrderTicket[];
+  totalBuySpend: number;
+  totalSellProceeds: number;
+  unallocatedCash: number;
+}
+
+export function buildContributionShoppingList(
+  rows: RebalanceOrderRow[],
+  sleeves: RebalanceSleeveInput[],
+): ContributionShoppingList {
+  const sleeveMap = new Map(sleeves.map((s) => [s.id, s]));
+  const tickets: ShareOrderTicket[] = [];
+  let totalBuySpend = 0;
+  let totalSellProceeds = 0;
+  let unallocatedCash = 0;
+
+  for (const row of rows) {
+    if (Math.abs(row.deltaDollars) < 1) continue;
+    const meta = sleeveMap.get(row.id);
+    const ticker = meta?.ticker ?? row.id.toUpperCase();
+    const unitPrice = Math.max(0.5, meta?.unitPrice ?? 50);
+    const side: "BUY" | "SELL" = row.deltaDollars > 0 ? "BUY" : "SELL";
+    const absTarget = Math.abs(row.deltaDollars);
+    const wholeShares = Math.floor(absTarget / unitPrice);
+    const estimatedTotal = r2(wholeShares * unitPrice);
+    const leftoverDollars = r2(absTarget - estimatedTotal);
+
+    if (side === "BUY") {
+      totalBuySpend = r2(totalBuySpend + estimatedTotal);
+      unallocatedCash = r2(unallocatedCash + leftoverDollars);
+    } else {
+      totalSellProceeds = r2(totalSellProceeds + estimatedTotal);
+    }
+
+    tickets.push({
+      sleeveId: row.id,
+      label: row.label,
+      ticker,
+      side,
+      unitPrice: r2(unitPrice),
+      targetDollars: r2(absTarget),
+      wholeShares,
+      estimatedTotal,
+      leftoverDollars,
+    });
+  }
+
+  return {
+    tickets,
+    totalBuySpend,
+    totalSellProceeds,
+    unallocatedCash,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Custom Watchlist Symbol & Relative-Strength Ratio Engine (e.g., GLD / SPY)
+// ---------------------------------------------------------------------------
+
+function hashStringSeed(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function buildCustomWatchlistAsset(
+  rawSymbol: string,
+  name: string,
+  group: WatchlistGroup,
+  shortPeriod = 20,
+  longPeriod = 50,
+): WatchlistAssetRegime {
+  const symbol = rawSymbol.trim().toUpperCase().replace(/[^A-Z0-9.-]/g, "") || "CUSTOM";
+  const fast = Math.max(3, Math.min(shortPeriod, longPeriod - 1));
+  const slow = Math.max(fast + 2, Math.min(longPeriod, 120));
+  const seed = hashStringSeed(`${symbol}::${group}`);
+  const rng = mulberry32(seed);
+  const startPrice = 25 + (seed % 260);
+  const driftA = ((seed % 19) - 8) * 0.025;
+  const driftB = (((seed >> 4) % 19) - 8) * 0.03;
+
+  const closes: number[] = [];
+  let px = startPrice;
+  for (let day = 0; day < 140; day++) {
+    const drift = day < 80 ? driftA : driftB;
+    const noise = (rng() - 0.5) * 1.4;
+    px = Math.max(1, px * (1 + (drift + noise) / 100));
+    closes.push(r2(px));
+  }
+
+  const fastSmaSeries = rollingSma(closes, fast);
+  const slowSmaSeries = rollingSma(closes, slow);
+  const lastIdx = closes.length - 1;
+  const lastClose = closes[lastIdx]!;
+  const prev30 = closes[Math.max(0, lastIdx - 30)]!;
+  const change30dPct = r2(((lastClose - prev30) / prev30) * 100);
+  const fastVal = fastSmaSeries[lastIdx] ?? lastClose;
+  const slowVal = slowSmaSeries[lastIdx] ?? lastClose;
+  const spreadPct = slowVal > 0 ? r2(((fastVal - slowVal) / slowVal) * 100) : 0;
+  const distFromSlowPct = slowVal > 0 ? r2(((lastClose - slowVal) / slowVal) * 100) : 0;
+  const regime: "above" | "below" = fastVal >= slowVal ? "above" : "below";
+
+  let daysSinceCross: number | null = null;
+  let lastCrossType: "bullish_cross" | "bearish_cross" | null = null;
+  for (let i = lastIdx; i >= slow; i--) {
+    const fNow = fastSmaSeries[i];
+    const sNow = slowSmaSeries[i];
+    const fPrev = fastSmaSeries[i - 1];
+    const sPrev = slowSmaSeries[i - 1];
+    if (fNow == null || sNow == null || fPrev == null || sPrev == null) continue;
+    if (fPrev <= sPrev && fNow > sNow) {
+      daysSinceCross = lastIdx - i;
+      lastCrossType = "bullish_cross";
+      break;
+    }
+    if (fPrev >= sPrev && fNow < sNow) {
+      daysSinceCross = lastIdx - i;
+      lastCrossType = "bearish_cross";
+      break;
+    }
+  }
+
+  const recentCross =
+    daysSinceCross !== null && daysSinceCross <= 15 ? lastCrossType : null;
+  const asOfDate = "2026-01-20";
+
+  let ruleAlert: string | null = null;
+  if (recentCross === "bullish_cross") {
+    ruleAlert = `Your rule fired: ${symbol} ${fast}d SMA crossed above ${slow}d SMA (${daysSinceCross}d ago) as of ${asOfDate} EOD.`;
+  } else if (recentCross === "bearish_cross") {
+    ruleAlert = `Your rule fired: ${symbol} ${fast}d SMA crossed below ${slow}d SMA (${daysSinceCross}d ago) as of ${asOfDate} EOD.`;
+  }
+
+  return {
+    symbol,
+    name: name.trim() || `${symbol} Custom Tracker`,
+    group,
+    asOfDate,
+    closes,
+    fastSmaSeries,
+    slowSmaSeries,
+    lastClose,
+    change30dPct,
+    fastSma: fastVal,
+    slowSma: slowVal,
+    spreadPct,
+    distFromSlowPct,
+    regime,
+    daysSinceCross,
+    recentCross,
+    ruleAlert,
+  };
+}
+
+export interface AssetRatioRegime {
+  pairLabel: string;
+  numeratorSymbol: string;
+  denominatorSymbol: string;
+  ratios: number[];
+  fastSmaSeries: (number | null)[];
+  slowSmaSeries: (number | null)[];
+  lastRatio: number;
+  spreadPct: number;
+  percentile140d: number; // 0..100
+  regime: "above" | "below";
+  interpretation: string;
+}
+
+export function computeAssetRatioRegime(
+  num: WatchlistAssetRegime,
+  den: WatchlistAssetRegime,
+  shortPeriod = 20,
+  longPeriod = 50,
+): AssetRatioRegime {
+  const len = Math.min(num.closes.length, den.closes.length);
+  const ratios: number[] = [];
+  for (let i = 0; i < len; i++) {
+    const d = den.closes[i]!;
+    ratios.push(d > 0 ? Math.round((num.closes[i]! / d) * 10000) / 10000 : 0);
+  }
+  const fast = Math.max(3, Math.min(shortPeriod, longPeriod - 1));
+  const slow = Math.max(fast + 2, Math.min(longPeriod, 120));
+  const fastSmaSeries = rollingSma(ratios, fast);
+  const slowSmaSeries = rollingSma(ratios, slow);
+  const lastIdx = Math.max(0, ratios.length - 1);
+  const lastRatio = ratios[lastIdx] ?? 0;
+  const fastVal = fastSmaSeries[lastIdx] ?? lastRatio;
+  const slowVal = slowSmaSeries[lastIdx] ?? lastRatio;
+  const spreadPct = slowVal > 0 ? r2(((fastVal - slowVal) / slowVal) * 100) : 0;
+  const sorted = [...ratios].sort((a, b) => a - b);
+  const rankIdx = sorted.findIndex((v) => v >= lastRatio);
+  const percentile140d =
+    ratios.length > 0
+      ? Math.round(((rankIdx < 0 ? ratios.length : rankIdx + 1) / ratios.length) * 100)
+      : 50;
+  const regime: "above" | "below" = fastVal >= slowVal ? "above" : "below";
+
+  const interpretation =
+    regime === "above"
+      ? `${num.symbol}/${den.symbol} is ${spreadPct >= 0 ? "+" : ""}${spreadPct.toFixed(1)}% above its ${slow}d SMA (${percentile140d}th percentile of 140d range) — ${num.symbol} is currently outperforming ${den.symbol}.`
+      : `${num.symbol}/${den.symbol} is ${spreadPct.toFixed(1)}% below its ${slow}d SMA (${percentile140d}th percentile of 140d range) — ${num.symbol} is currently discounted relative to ${den.symbol}.`;
+
+  return {
+    pairLabel: `${num.symbol} / ${den.symbol}`,
+    numeratorSymbol: num.symbol,
+    denominatorSymbol: den.symbol,
+    ratios,
+    fastSmaSeries,
+    slowSmaSeries,
+    lastRatio,
+    spreadPct,
+    percentile140d,
+    regime,
+    interpretation,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Canada-Aware Account-Location Optimizer (TFSA / RRSP / Margin)
+// ---------------------------------------------------------------------------
+
+export type AccountBucket = "TFSA" | "RRSP" | "MARGIN";
+export type HoldingTaxProfile =
+  | "us_listed_etf"
+  | "canadian_equity_etf"
+  | "fixed_income_bond"
+  | "canadian_dividend_stock"
+  | "precious_metals_etf";
+
+export interface AccountLocationHolding {
+  id: string;
+  symbol: string;
+  name: string;
+  value: number;
+  profile: HoldingTaxProfile;
+  account: AccountBucket;
+}
+
+export interface LocationFinding {
+  holdingId: string;
+  symbol: string;
+  account: AccountBucket;
+  status: "optimal" | "caution" | "inefficient";
+  headline: string;
+  detail: string;
+  suggestedBucket: AccountBucket;
+  harvestEligible: boolean;
+}
+
+export interface AccountLocationAudit {
+  score: number; // 0..100
+  findings: LocationFinding[];
+  marginTaxableCount: number;
+  inefficientCount: number;
+}
+
+export function auditAccountLocations(
+  holdings: AccountLocationHolding[],
+): AccountLocationAudit {
+  const findings: LocationFinding[] = holdings.map((h) => {
+    const harvestEligible = h.account === "MARGIN";
+
+    if (h.profile === "us_listed_etf") {
+      if (h.account === "TFSA") {
+        return {
+          holdingId: h.id,
+          symbol: h.symbol,
+          account: h.account,
+          status: "inefficient",
+          headline: "15% US dividend withholding tax applies in TFSA",
+          detail:
+            "US-listed ETFs held inside a TFSA generally incur an unrecoverable 15% IRS withholding tax on US dividends. Holding US-listed ETFs in an RRSP is typically treaty-exempt.",
+          suggestedBucket: "RRSP",
+          harvestEligible,
+        };
+      }
+      if (h.account === "RRSP") {
+        return {
+          holdingId: h.id,
+          symbol: h.symbol,
+          account: h.account,
+          status: "optimal",
+          headline: "Treaty-exempt US dividend location (RRSP)",
+          detail:
+            "US-listed ETFs held directly in an RRSP are generally exempt from the 15% IRS dividend withholding tax under the Canada–US Tax Treaty.",
+          suggestedBucket: "RRSP",
+          harvestEligible,
+        };
+      }
+      return {
+        holdingId: h.id,
+        symbol: h.symbol,
+        account: h.account,
+        status: "caution",
+        headline: "Foreign tax credit claimable · Tax-loss harvest eligible",
+        detail:
+          "15% US withholding may be recoverable via Foreign Tax Credit on T5/T3 slips; capital losses in Margin can offset capital gains.",
+        suggestedBucket: "RRSP",
+        harvestEligible,
+      };
+    }
+
+    if (h.profile === "fixed_income_bond") {
+      if (h.account === "MARGIN") {
+        return {
+          holdingId: h.id,
+          symbol: h.symbol,
+          account: h.account,
+          status: "inefficient",
+          headline: "Interest income taxed at 100% marginal rate in Margin",
+          detail:
+            "Bond ETF distributions are mostly ordinary interest (taxed at full marginal rate vs. 50% capital-gains inclusion). Sheltering bonds in TFSA or RRSP reduces annual tax drag.",
+          suggestedBucket: "TFSA",
+          harvestEligible,
+        };
+      }
+      return {
+        holdingId: h.id,
+        symbol: h.symbol,
+        account: h.account,
+        status: "optimal",
+        headline: "Interest distributions tax-sheltered",
+        detail:
+          "Bond interest compounds without annual ordinary-income tax drag inside a registered account.",
+        suggestedBucket: h.account,
+        harvestEligible,
+      };
+    }
+
+    if (h.profile === "canadian_dividend_stock") {
+      if (h.account === "MARGIN") {
+        return {
+          holdingId: h.id,
+          symbol: h.symbol,
+          account: h.account,
+          status: "optimal",
+          headline: "Eligible Canadian Dividend Tax Credit + Harvest Eligible",
+          detail:
+            "Canadian eligible dividends receive preferential tax treatment in Margin, and any realized losses can offset capital gains.",
+          suggestedBucket: "MARGIN",
+          harvestEligible,
+        };
+      }
+      return {
+        holdingId: h.id,
+        symbol: h.symbol,
+        account: h.account,
+        status: "optimal",
+        headline: "Tax-sheltered Canadian dividend compounding",
+        detail:
+          "Dividends grow tax-free/deferred. Note: losses inside registered accounts cannot be claimed for tax-loss harvesting.",
+        suggestedBucket: h.account,
+        harvestEligible,
+      };
+    }
+
+    if (h.profile === "precious_metals_etf") {
+      if (h.account === "TFSA") {
+        return {
+          holdingId: h.id,
+          symbol: h.symbol,
+          account: h.account,
+          status: "optimal",
+          headline: "Tax-free reserve rotation inside TFSA",
+          detail:
+            "Rotating a Gold/Metals buffer inside a TFSA triggers zero capital gains tax on trim/rebalance events.",
+          suggestedBucket: "TFSA",
+          harvestEligible,
+        };
+      }
+      return {
+        holdingId: h.id,
+        symbol: h.symbol,
+        account: h.account,
+        status: "caution",
+        headline:
+          h.account === "MARGIN"
+            ? "Reserve trims in Margin realize taxable gains/losses"
+            : "Tax-deferred reserve buffer (RRSP)",
+        detail:
+          h.account === "MARGIN"
+            ? "Trimming Gold during market dips in Margin can trigger capital gains tax; however, losses are deductible."
+            : "Capital gains stay deferred inside RRSP; withdrawals are taxed as income at retirement.",
+        suggestedBucket: "TFSA",
+        harvestEligible,
+      };
+    }
+
+    // canadian_equity_etf
+    return {
+      holdingId: h.id,
+      symbol: h.symbol,
+      account: h.account,
+      status: "optimal",
+      headline:
+        h.account === "MARGIN"
+          ? "Capital-gains efficient + Tax-loss harvest eligible"
+          : "Long-term tax-sheltered core growth",
+      detail:
+        h.account === "MARGIN"
+          ? "Broad equity ETFs produce mostly deferred capital gains and remain eligible for year-end tax-loss harvesting (watch 30d superficial-loss across TFSA/RRSP)."
+          : "Core equity ETF compounds tax-sheltered. Avoid repurchasing identical ETFs here within 30 days of harvesting a loss in Margin.",
+      suggestedBucket: h.account,
+      harvestEligible,
+    };
+  });
+
+  const inefficientCount = findings.filter((f) => f.status === "inefficient").length;
+  const cautionCount = findings.filter((f) => f.status === "caution").length;
+  const marginTaxableCount = findings.filter((f) => f.harvestEligible).length;
+  const rawScore =
+    holdings.length === 0
+      ? 100
+      : Math.round(
+          ((holdings.length - inefficientCount * 1 - cautionCount * 0.35) /
+            holdings.length) *
+            100,
+        );
+
+  return {
+    score: Math.max(0, Math.min(100, rawScore)),
+    findings,
+    marginTaxableCount,
+    inefficientCount,
   };
 }

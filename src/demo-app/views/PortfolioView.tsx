@@ -30,6 +30,7 @@ import { LearnCallout } from "../components/LearnCallout.js";
 import { RebalanceStudioCard } from "../components/RebalanceStudioCard.js";
 import { TaxLossHarvestCard } from "../components/TaxLossHarvestCard.js";
 import { WatchlistRegimeCard } from "../components/WatchlistRegimeCard.js";
+import { AccountLocationCard } from "../components/AccountLocationCard.js";
 import type { RebalanceSleeveInput, TaxLotInput } from "../investor-tools.js";
 import type { ComputedPersonaState, PaletteId } from "../types.js";
 
@@ -365,6 +366,8 @@ export function PortfolioView({
         {
           id: "core-etf",
           label: "Core Global Equity ETFs (XEQT / VFV)",
+          ticker: "XEQT",
+          unitPrice: 33.91,
           kind: "index_etf",
           currentValue: valFor("Core Equity ETFs", 52000),
           targetPct: 50,
@@ -373,6 +376,8 @@ export function PortfolioView({
         {
           id: "us-etf",
           label: "US S&P 500 Index ETF (VOO)",
+          ticker: "VOO",
+          unitPrice: 548.2,
           kind: "index_etf",
           currentValue: valFor("US Index ETF (USD)", 21000),
           targetPct: 25,
@@ -381,6 +386,8 @@ export function PortfolioView({
         {
           id: "ca-banks",
           label: "Canadian Bank Equity (RY)",
+          ticker: "RY",
+          unitPrice: 171.5,
           kind: "single_stock",
           currentValue: valFor("Canadian Banks", 11000),
           targetPct: 10,
@@ -389,6 +396,8 @@ export function PortfolioView({
         {
           id: "gold-reserve",
           label: "Gold & Defensive Buffer (GLD / ZAG)",
+          ticker: "GLD",
+          unitPrice: 261.31,
           kind: "precious_metals",
           currentValue: Math.max(valFor("Fixed Income", 10000), 12500),
           targetPct: 15,
@@ -403,6 +412,8 @@ export function PortfolioView({
       {
         id: "broad-idx",
         label: "Broad Index ETFs (SPY / QQQ)",
+        ticker: "SPY",
+        unitPrice: 591.19,
         kind: "index_etf",
         currentValue: Math.round(eq * 0.54),
         targetPct: 55,
@@ -411,6 +422,8 @@ export function PortfolioView({
       {
         id: "active-eq",
         label: "Active / Swing Positions",
+        ticker: "QQQ",
+        unitPrice: 517.03,
         kind: "single_stock",
         currentValue: Math.round(eq * 0.28),
         targetPct: 25,
@@ -419,6 +432,8 @@ export function PortfolioView({
       {
         id: "metals-reserve",
         label: "Gold / Cash Defensive Buffer",
+        ticker: "GLD",
+        unitPrice: 261.31,
         kind: "precious_metals",
         currentValue: Math.round(eq * 0.18),
         targetPct: 20,
@@ -617,6 +632,7 @@ export function PortfolioView({
             isIllustrativeBook={harvestBook.isIllustrative}
             learnMode={learnMode}
           />
+          <AccountLocationCard currency={currency} learnMode={learnMode} />
           <div className="rounded border border-border bg-card p-4">
             <div className="mb-2 flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-sm font-semibold">

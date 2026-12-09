@@ -2,13 +2,19 @@ import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   Bell,
+  CalendarClock,
+  Check,
   Coins,
+  Copy,
+  Download,
   Scale,
   ShieldCheck,
   TrendingDown,
 } from "lucide-react";
+import { csvCell, csvRow, csvText } from "../../lib/csv.js";
 import { fmtCurrency } from "../format-money.js";
 import {
+  buildContributionShoppingList,
   computeFlexibleRebalance,
   type DiscountWeighting,
   type RebalanceSleeveInput,
@@ -37,6 +43,9 @@ export function RebalanceStudioCard({
   const [newCash, setNewCash] = useState<number>(
     personaId === "jordan-investor" ? 2500 : 1500,
   );
+  const [cadence, setCadence] = useState<"biweekly" | "monthly" | "custom">("monthly");
+  const [includeDividends, setIncludeDividends] = useState<boolean>(false);
+  const [copiedTicket, setCopiedTicket] = useState<boolean>(false);
   const [driftThreshold, setDriftThreshold] = useState<number>(5);
   const [reserveRotatePct, setReserveRotatePct] = useState<number>(25);
   const [equitiesDiscounted, setEquitiesDiscounted] = useState<boolean>(true);
@@ -55,12 +64,16 @@ export function RebalanceStudioCard({
     [initialSleeves, targets],
   );
 
+  const monthlyDivCash = Math.round((annualDividends / 12) * 100) / 100;
+  const effectiveCash =
+    newCash + (includeDividends && annualDividends > 0 ? monthlyDivCash : 0);
+
   const plan = useMemo(
     () =>
       computeFlexibleRebalance({
         style,
         sleeves: sleevesWithTargets,
-        newCash,
+        newCash: effectiveCash,
         driftThresholdPct: driftThreshold,
         discountWeighting,
         reserveRotatePct,
@@ -69,13 +82,56 @@ export function RebalanceStudioCard({
     [
       style,
       sleevesWithTargets,
-      newCash,
+      effectiveCash,
       driftThreshold,
       discountWeighting,
       reserveRotatePct,
       equitiesDiscounted,
     ],
   );
+
+  const shoppingList = useMemo(
+    () => buildContributionShoppingList(plan.rows, sleevesWithTargets),
+    [plan.rows, sleevesWithTargets],
+  );
+
+  function handleCopyTicket() {
+    if (shoppingList.tickets.length === 0) return;
+    const text = shoppingList.tickets
+      .map(
+        (t) =>
+          `${t.side} ${t.wholeShares} ${t.ticker} @ ${t.unitPrice.toFixed(2)} (~${fmtCurrency(t.estimatedTotal, currency)})`,
+      )
+      .join("\n");
+    void navigator.clipboard?.writeText(text);
+    setCopiedTicket(true);
+    setTimeout(() => setCopiedTicket(false), 1800);
+  }
+
+  function handleExportOrders() {
+    if (shoppingList.tickets.length === 0) return;
+    const lines = [
+      csvRow(["Side", "Ticker", "Sleeve", "WholeShares", "EstUnitPrice", "EstTotal", "LeftoverCash"]),
+      ...shoppingList.tickets.map((t) =>
+        csvRow([
+          csvText(t.side),
+          csvText(t.ticker),
+          csvText(t.label),
+          csvCell(t.wholeShares),
+          csvCell(t.unitPrice.toFixed(2)),
+          csvCell(t.estimatedTotal.toFixed(2)),
+          csvCell(t.leftoverDollars.toFixed(2)),
+        ]),
+      ),
+    ];
+    const blob = new Blob([lines.join("")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "deltabench-payday-order-list.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   const targetTotal = Object.values(targets).reduce((s, v) => s + v, 0);
 
@@ -155,16 +211,64 @@ export function RebalanceStudioCard({
         })}
       </div>
 
-      {/* Controls Strip */}
-      <div className="grid grid-cols-2 gap-3 rounded border border-border bg-surface-raised p-3 sm:grid-cols-4">
+      {/* Payday Cadence + Controls Strip */}
+      <div className="space-y-3 rounded border border-border bg-surface-raised p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-primary">
+              <CalendarClock className="h-3.5 w-3.5" />
+              Payday Auto-Router:
+            </span>
+            {[
+              { id: "biweekly" as const, label: "Bi-Weekly ($750)", amount: 750 },
+              { id: "monthly" as const, label: "Monthly ($2,500)", amount: 2500 },
+              { id: "custom" as const, label: "Custom Amount", amount: newCash },
+            ].map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  setCadence(p.id);
+                  if (p.id !== "custom") setNewCash(p.amount);
+                }}
+                className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
+                  cadence === p.id
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          {annualDividends > 0 ? (
+            <label className="flex cursor-pointer items-center gap-1.5 font-mono text-[11px] text-foreground">
+              <input
+                type="checkbox"
+                checked={includeDividends}
+                onChange={(e) => setIncludeDividends(e.target.checked)}
+                className="accent-primary"
+              />
+              <span>
+                Add monthly dividends (+{fmtCurrency(monthlyDivCash, currency)})
+              </span>
+            </label>
+          ) : null}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-xs text-muted-foreground">
-          <span className="block">New Cash to Deploy ({currency})</span>
+          <span className="block">Contribution Cash ({currency})</span>
           <input
             type="number"
             min={0}
             step={250}
             value={newCash}
-            onChange={(e) => setNewCash(Math.max(0, Number(e.target.value) || 0))}
+            onChange={(e) => {
+              setCadence("custom");
+              setNewCash(Math.max(0, Number(e.target.value) || 0));
+            }}
             className="w-full rounded border border-input bg-background px-2 py-1 font-mono text-xs text-foreground"
           />
         </label>
@@ -233,6 +337,7 @@ export function RebalanceStudioCard({
             reinvests proceeds + new cash back to exact target weights.
           </div>
         )}
+        </div>
       </div>
 
       {/* Live Rebalance Notifications Feed */}
@@ -378,6 +483,89 @@ export function RebalanceStudioCard({
         <span>Target weight sum: {targetTotal}% (auto-normalized to 100%)</span>
         <span>Informational planning math only · not investment advice</span>
       </div>
+
+      {/* Whole-Share Broker Order Ticket Shopping List */}
+      {shoppingList.tickets.length > 0 ? (
+        <div className="space-y-2.5 rounded border border-primary/35 bg-surface-raised p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-foreground">
+                Whole-Share Broker Order Ticket ({cadence === "biweekly" ? "Bi-Weekly Payday" : cadence === "monthly" ? "Monthly DCA" : "Custom Deposit"})
+              </div>
+              <div className="font-mono text-[10px] text-muted-foreground tnum">
+                Total Buy Spend {fmtCurrency(shoppingList.totalBuySpend, currency)}
+                {shoppingList.totalSellProceeds > 0
+                  ? ` · Reserve/Trim Proceeds ${fmtCurrency(shoppingList.totalSellProceeds, currency)}`
+                  : ""}
+                {" · "}
+                Cash Remainder {fmtCurrency(shoppingList.unallocatedCash, currency)} (kept for next deposit)
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleCopyTicket}
+                className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-foreground hover:border-primary"
+              >
+                {copiedTicket ? (
+                  <>
+                    <Check className="h-3 w-3 text-up" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    Copy List
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleExportOrders}
+                className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-foreground hover:border-primary"
+              >
+                <Download className="h-3 w-3" />
+                Export CSV
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {shoppingList.tickets.map((t) => (
+              <div
+                key={t.sleeveId}
+                className="rounded border border-border bg-card p-2.5 font-mono text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                      t.side === "BUY"
+                        ? "bg-up/15 text-up"
+                        : "bg-warning/15 text-warning"
+                    }`}
+                  >
+                    {t.side} {t.wholeShares} sh
+                  </span>
+                  <span className="font-semibold text-primary">{t.ticker}</span>
+                </div>
+                <div className="mt-1.5 flex items-baseline justify-between tnum">
+                  <span className="text-[10px] text-muted-foreground">
+                    @ {fmtCurrency(t.unitPrice, currency)}
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    {fmtCurrency(t.estimatedTotal, currency)}
+                  </span>
+                </div>
+                {t.wholeShares === 0 ? (
+                  <div className="mt-1 text-[10px] text-warning">
+                    Target &lt; 1 whole share ({fmtCurrency(t.targetDollars, currency)})
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
