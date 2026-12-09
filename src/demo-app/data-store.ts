@@ -9,6 +9,7 @@
 import rawBundle from "../generated/demo-bundle.json";
 import { derivePositions } from "../domain/matcher.js";
 import type { Fill, Instrument, Trade } from "../domain/types.js";
+import { stablePositionIds, stableTradeIds } from "./trade-ids.js";
 import {
   autoGuessMapping,
   stageImport,
@@ -350,9 +351,20 @@ export function computePersonaState(
     }
   }
 
-  const { positions, trades } = derivePositions(reindexedFills, {
+  const derived = derivePositions(reindexedFills, {
     instruments,
   });
+  const posIdMap = stablePositionIds(raw.meta.account.id, derived.positions);
+  const tradeIdMap = stableTradeIds(raw.meta.account.id, derived.trades);
+  const positions = derived.positions.map((p) => ({
+    ...p,
+    id: posIdMap.get(p.id) ?? p.id,
+  }));
+  const trades: Trade[] = derived.trades.map((t) => ({
+    ...t,
+    id: tradeIdMap.get(t.id) ?? t.id,
+    positionId: posIdMap.get(t.positionId) ?? t.positionId,
+  }));
 
   const tradeLocalDates = new Map<string, string>();
   for (const t of trades) {
@@ -418,6 +430,9 @@ export function computePersonaState(
         usedTradeIds.add(exact.id);
         return exact;
       }
+      // Explicit content-stable tradeId no longer exists after re-derivation:
+      // keep unresolved (null) rather than silently attaching to an unrelated trade.
+      return null;
     }
     const entryMs = Date.parse(entry.ts);
     const sameInstrument = trades.filter((t) => t.instrument === entry.instrument);

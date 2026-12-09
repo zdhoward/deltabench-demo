@@ -89,4 +89,83 @@ describe("demo-app data-store (S2)", () => {
       "patience",
     ]);
   });
+
+  it("preserves saved journal attribution via content-stable IDs when earlier fills are imported (SC-02)", () => {
+    const raw = getPersonaBundles()[0]!;
+    const before = computePersonaState(raw);
+    const targetTrade = before.trades[50]!;
+    expect(targetTrade).toBeDefined();
+    expect(targetTrade.id).toContain(":t:");
+
+    const savedNote = {
+      id: "sc02-note",
+      ts: targetTrade.exitTs.toISOString(),
+      instrument: targetTrade.instrument,
+      tradeIndex: 50,
+      tradeId: targetTrade.id,
+      body: "Pinned to exact economic trade.",
+      tags: ["followed-plan"],
+      conviction: 7,
+      phase: "post-trade" as const,
+    };
+
+    // Prepend an earlier 1-unit buy/sell pair before all existing fills
+    const earliestTs = before.trades[0]!.entryTs.getTime();
+    const earlierFills = [
+      {
+        id: "early-1",
+        accountId: raw.meta.account.id,
+        instrument: targetTrade.instrument,
+        side: "buy" as const,
+        qty: 1,
+        price: 5900,
+        commission: 1.25,
+        fees: 0,
+        ts: new Date(earliestTs - 86_400_000 * 2),
+        seq: 0,
+        strategyId: null,
+        strategyVersionId: null,
+        source: "import" as const,
+      },
+      {
+        id: "early-2",
+        accountId: raw.meta.account.id,
+        instrument: targetTrade.instrument,
+        side: "sell" as const,
+        qty: 1,
+        price: 5905,
+        commission: 1.25,
+        fees: 0,
+        ts: new Date(earliestTs - 86_400_000 * 2 + 600_000),
+        seq: 1,
+        strategyId: null,
+        strategyVersionId: null,
+        source: "import" as const,
+      },
+    ];
+
+    const after = computePersonaState(raw, earlierFills, [savedNote]);
+    expect(after.trades.length).toBe(before.trades.length + 1);
+
+    const linkedEntry = after.journal.find((j) => j.id === "sc02-note");
+    expect(linkedEntry?.tradeId).toBe(targetTrade.id);
+
+    const resolvedTrade = after.trades.find((t) => t.id === linkedEntry?.tradeId);
+    expect(resolvedTrade).toBeDefined();
+    expect(resolvedTrade!.instrument).toBe(targetTrade.instrument);
+    expect(resolvedTrade!.entryTs.toISOString()).toBe(targetTrade.entryTs.toISOString());
+    expect(resolvedTrade!.exitTs.toISOString()).toBe(targetTrade.exitTs.toISOString());
+    expect(resolvedTrade!.netPnl).toBe(targetTrade.netPnl);
+
+    // An explicit tradeId that does not exist must stay unresolved (null), never hijack another trade
+    const dangling = computePersonaState(raw, [], [
+      {
+        ...savedNote,
+        id: "sc02-dangling",
+        tradeId: `${raw.meta.account.id}:t:00000000000000000000000000000000:0`,
+      },
+    ]);
+    const unresolvedEntry = dangling.journal.find((j) => j.id === "sc02-dangling");
+    expect(unresolvedEntry?.tradeId).toBeNull();
+  });
 });

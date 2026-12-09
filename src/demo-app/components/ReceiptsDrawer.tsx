@@ -39,6 +39,7 @@ export function ReceiptsDrawer({
   return (
     <dialog
       ref={dialogRef}
+      aria-labelledby="receipts-drawer-title"
       onClose={onClose}
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
@@ -52,7 +53,9 @@ export function ReceiptsDrawer({
               <FileCheck2 className="h-3.5 w-3.5" />
               Mechanical Evidence Receipts
             </div>
-            <h2 className="text-lg font-semibold">{selection.title}</h2>
+            <h2 id="receipts-drawer-title" className="text-lg font-semibold">
+              {selection.title}
+            </h2>
             <p className="text-sm text-muted-foreground">{selection.subtitle}</p>
           </div>
           <button

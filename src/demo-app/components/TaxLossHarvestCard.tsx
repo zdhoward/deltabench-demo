@@ -13,6 +13,7 @@ import {
   buildHarvestCandidates,
   type TaxLotInput,
 } from "../investor-tools.js";
+import type { TaxHarvestDraft } from "../types.js";
 import { LearnCallout } from "./LearnCallout.js";
 
 export function TaxLossHarvestCard({
@@ -21,20 +22,51 @@ export function TaxLossHarvestCard({
   lots,
   isIllustrativeBook,
   learnMode,
+  draft,
+  onDraftChange,
 }: {
   accountName: string;
   currency: string;
   lots: TaxLotInput[];
   isIllustrativeBook: boolean;
   learnMode: boolean;
+  draft?: Partial<TaxHarvestDraft> | undefined;
+  onDraftChange?: ((patch: Partial<TaxHarvestDraft>) => void) | undefined;
 }) {
   const candidates = useMemo(() => buildHarvestCandidates(lots), [lots]);
-  const [targetWriteOff, setTargetWriteOff] = useState<number>(2500);
-  const [skipSuperficial, setSkipSuperficial] = useState<boolean>(true);
-  const [marginalRatePct, setMarginalRatePct] = useState<number>(33);
-  const [cartQty, setCartQty] = useState<Record<string, number>>(() =>
+  const [localTargetWriteOff, setLocalTargetWriteOff] = useState<number>(2500);
+  const [localSkipSuperficial, setLocalSkipSuperficial] = useState<boolean>(true);
+  const [localMarginalRatePct, setLocalMarginalRatePct] = useState<number>(33);
+  const [localCartQty, setLocalCartQty] = useState<Record<string, number>>(() =>
     autoSelectHarvestCart(candidates, 2500, true),
   );
+
+  const targetWriteOff = draft?.targetWriteOff ?? localTargetWriteOff;
+  const skipSuperficial = draft?.skipSuperficial ?? localSkipSuperficial;
+  const marginalRatePct = draft?.marginalRatePct ?? localMarginalRatePct;
+  const cartQty = draft?.cartQty ?? localCartQty;
+
+  const setTargetWriteOff = (v: number) => {
+    setLocalTargetWriteOff(v);
+    onDraftChange?.({ targetWriteOff: v });
+  };
+  const setSkipSuperficial = (v: boolean) => {
+    setLocalSkipSuperficial(v);
+    onDraftChange?.({ skipSuperficial: v });
+  };
+  const setMarginalRatePct = (v: number) => {
+    setLocalMarginalRatePct(v);
+    onDraftChange?.({ marginalRatePct: v });
+  };
+  const setCartQty = (
+    updater:
+      | Record<string, number>
+      | ((prev: Record<string, number>) => Record<string, number>),
+  ) => {
+    const next = typeof updater === "function" ? updater(cartQty) : updater;
+    setLocalCartQty(next);
+    onDraftChange?.({ cartQty: next });
+  };
 
   const totalMaxHarvestable = candidates.reduce(
     (s, c) => s + c.maxHarvestableLoss,

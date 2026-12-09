@@ -118,11 +118,13 @@ export function parseDate(
   if (/^\d{10}$/.test(s)) return { date: new Date(Number(s) * 1000), ambiguous: false };
   if (/^\d{13}$/.test(s)) return { date: new Date(Number(s)), ambiguous: false };
 
-  // ISO 8601 (T or space separator)
+  // ISO 8601 with explicit timezone indicator (Z or ±HH:MM)
   const iso = s.replace(" ", "T");
-  const tIso = Date.parse(iso);
-  if (!Number.isNaN(tIso) && /T\d{2}:\d{2}/.test(iso)) {
-    return { date: new Date(tIso), ambiguous: false };
+  if (/T\d{2}:\d{2}/.test(iso) && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso)) {
+    const tIso = Date.parse(iso);
+    if (!Number.isNaN(tIso)) {
+      return { date: new Date(tIso), ambiguous: false };
+    }
   }
 
   // YYYY-MM-DD[ HH:mm[:ss]]

@@ -86,14 +86,25 @@ const SAMPLE_EVENT_HISTORY: EventContractRecord[] = [
   { id: "e10", market: "BTC > $105k EOM", entryProbPct: 32, won: true, stake: 120, netPnl: 255 },
 ];
 
+export interface SecondaryCurrencySleeve {
+  currency: string;
+  totalEquity: number;
+  holdingsMark: number;
+  uninvestedCash: number;
+}
+
 export function AlternativesNetWorthCard({
   coreLiquidEquity,
+  coreBreakdown,
+  secondaryCurrencySleeves = [],
   currency,
   items,
   onItemsChange,
   learnMode,
 }: {
   coreLiquidEquity: number;
+  coreBreakdown?: { holdingsMark: number; uninvestedCash: number };
+  secondaryCurrencySleeves?: SecondaryCurrencySleeve[];
   currency: string;
   items: AlternativeAssetItem[];
   onItemsChange: (next: AlternativeAssetItem[]) => void;
@@ -255,7 +266,9 @@ export function AlternativesNetWorthCard({
         {/* KPI Strip */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="rounded border border-primary/40 bg-primary/10 p-3">
-            <div className="text-[11px] text-primary">Total Tracked Net Worth</div>
+            <div className="text-[11px] text-primary">
+              Total Tracked ({currency} Basis)
+            </div>
             <div className="mt-1 font-mono text-xl font-semibold tnum">
               {fmtCurrency(summary.totalNetWorth, currency)}
             </div>
@@ -265,12 +278,16 @@ export function AlternativesNetWorthCard({
           </div>
 
           <div className="rounded border border-border bg-surface-raised p-3">
-            <div className="text-[11px] text-muted-foreground">Liquid Capital</div>
+            <div className="text-[11px] text-muted-foreground">
+              Liquid Capital ({currency})
+            </div>
             <div className="mt-1 font-mono text-lg font-semibold tnum">
               {fmtCurrency(summary.liquidTotal, currency)}
             </div>
             <div className="font-mono text-[10px] text-muted-foreground">
-              Core portfolio + crypto + contracts
+              {coreBreakdown
+                ? `Holdings ${fmtCurrency(coreBreakdown.holdingsMark, currency)} + cash ${fmtCurrency(coreBreakdown.uninvestedCash, currency)} + liquid alts`
+                : "Core portfolio + crypto + contracts"}
             </div>
           </div>
 
@@ -304,6 +321,26 @@ export function AlternativesNetWorthCard({
             </div>
           </div>
         </div>
+
+        {/* Secondary Currency Sleeves — Tracked Separately Without Assumed FX (SC-01) */}
+        {secondaryCurrencySleeves.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-surface-raised px-3 py-2 font-mono text-[11px]">
+            <span className="text-muted-foreground">
+              Other Currency Sleeves (separate — no assumed FX rate):
+            </span>
+            <div className="flex flex-wrap gap-3 text-foreground">
+              {secondaryCurrencySleeves.map((s) => (
+                <span key={s.currency} className="tnum">
+                  <strong>{s.currency}:</strong> {fmtCurrency(s.totalEquity, s.currency)}{" "}
+                  <span className="text-muted-foreground">
+                    (holdings {fmtCurrency(s.holdingsMark, s.currency)} + cash{" "}
+                    {fmtCurrency(s.uninvestedCash, s.currency)})
+                  </span>
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         {/* Stacked Category Allocation Bar */}
         <div className="space-y-2 rounded border border-border bg-surface-raised p-3">
@@ -571,13 +608,13 @@ export function AlternativesNetWorthCard({
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold">
-                Customizable AI Net-Worth Briefing
+                Deterministic Net-Worth Summary
               </h3>
             </div>
             <span className="inline-flex items-center gap-1 rounded bg-up/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-up">
               <ShieldCheck className="h-3 w-3" />
               {briefing.check.valid
-                ? "NUMBERS VERIFIED · 0 FABRICATED"
+                ? `Template summary · ${briefing.check.checkedCount} numeric tokens matched`
                 : "FLAGGED"}
             </span>
           </div>

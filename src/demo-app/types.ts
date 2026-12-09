@@ -1,4 +1,5 @@
 import type { AssetClass, AccountKind, Fill, Instrument, Position, Trade } from "../domain/types.js";
+import type { AccountLocationHolding } from "./investor-tools.js";
 import type {
   ConvictionBucket,
   MistakeCostRow,
@@ -46,6 +47,49 @@ export interface BacktestBaselineSnapshot {
   profitFactor: number | null;
   maxDrawdownAbs: number;
   tradeCount: number;
+}
+
+export interface RebalanceDraft {
+  style: "traditional" | "cash_discount" | "reserve_rotation";
+  discountWeighting: "drift" | "drawdown";
+  newCash: number;
+  cadence: "biweekly" | "monthly" | "custom";
+  includeDividends: boolean;
+  driftThreshold: number;
+  reserveRotatePct: number;
+  equitiesDiscounted: boolean;
+  targets: Record<string, number>;
+}
+
+export interface TaxHarvestDraft {
+  targetWriteOff: number;
+  skipSuperficial: boolean;
+  marginalRatePct: number;
+  cartQty: Record<string, number>;
+}
+
+export interface BacktestDraft {
+  symbol: string;
+  direction: "long" | "short";
+  entryKind:
+    | "close_above_sma"
+    | "close_above_ema"
+    | "rsi_below"
+    | "new_high"
+    | "close_below_sma";
+  entryParam: number;
+  exitKind: "rsi_plus_sma" | "sma_trail" | "channel_stop";
+  exitParam: number;
+  contracts: number;
+  commission: number;
+}
+
+export interface SessionToolDrafts {
+  rebalance?: Partial<RebalanceDraft>;
+  taxSubMode?: "harvest" | "location";
+  taxHarvest?: Partial<TaxHarvestDraft>;
+  accountLocations?: AccountLocationHolding[];
+  backtest?: Partial<BacktestDraft>;
 }
 
 export type PaletteId = "carbon" | "tokyo-midnight" | "oled" | "sterile-business";

@@ -80,6 +80,13 @@ export function CommandPalette({
           ref={inputRef}
           autoFocus
           type="text"
+          role="combobox"
+          aria-expanded="true"
+          aria-autocomplete="list"
+          aria-controls="cmd-palette-listbox"
+          aria-activedescendant={
+            filtered[selectedIdx] ? `cmd-opt-${filtered[selectedIdx]!.id}` : undefined
+          }
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -102,7 +109,12 @@ export function CommandPalette({
         </kbd>
       </div>
 
-      <div className="max-h-80 overflow-y-auto p-1.5" role="listbox" aria-label="Commands">
+      <div
+        id="cmd-palette-listbox"
+        className="max-h-80 overflow-y-auto p-1.5"
+        role="listbox"
+        aria-label="Commands"
+      >
         {filtered.length === 0 ? (
           <div className="px-3 py-6 text-center text-xs text-muted-foreground">
             No matching commands.
@@ -111,6 +123,7 @@ export function CommandPalette({
           filtered.map((item, idx) => (
             <button
               key={item.id}
+              id={`cmd-opt-${item.id}`}
               type="button"
               role="option"
               aria-selected={idx === selectedIdx}

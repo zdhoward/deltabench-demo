@@ -16,13 +16,14 @@ import {
   projectPortfolio,
   type AcbEvent,
 } from "../../investor/core.js";
-import {
-  computeHoldings,
-  largestRemainderAllocation,
-} from "../../metrics/holdings.js";
+import { computeHoldings } from "../../metrics/holdings.js";
 import { computeExposure } from "../../exposure/compute.js";
 import { annualizedVolatility } from "../../metrics/volatility.js";
-import { xirr } from "../../metrics/catalog.js";
+import {
+  computeCurrencyXirr,
+  computePerCurrencyValuations,
+  groupHoldingsByCurrency,
+} from "../portfolio-vm.js";
 import { fmtCompactCurrency, fmtCurrency } from "../format-money.js";
 import { EquityCurveChart } from "../components/EquityCurveChart.js";
 import { ProjectionChart } from "../components/ProjectionChart.js";
@@ -42,6 +43,7 @@ import type {
   ComputedPersonaState,
   PaletteId,
   PortfolioSubTab,
+  SessionToolDrafts,
 } from "../types.js";
 
 function bucketForInstrument(symbol: string, assetClass: string, personaId: string): string {
@@ -69,6 +71,8 @@ export function PortfolioView({
   onCustomWatchlistChange,
   altAssets,
   onAltAssetsChange,
+  toolDrafts,
+  onToolDraftsChange,
 }: {
   persona: ComputedPersonaState;
   palette: PaletteId;
@@ -81,9 +85,16 @@ export function PortfolioView({
   ) => void;
   altAssets: AlternativeAssetItem[];
   onAltAssetsChange: (next: AlternativeAssetItem[]) => void;
+  toolDrafts?: SessionToolDrafts | undefined;
+  onToolDraftsChange?: ((patch: Partial<SessionToolDrafts>) => void) | undefined;
 }) {
   const currency = persona.meta.account.currency;
-  const [taxSubMode, setTaxSubMode] = useState<"harvest" | "location">("harvest");
+  const [localTaxSubMode, setLocalTaxSubMode] = useState<"harvest" | "location">("harvest");
+  const taxSubMode = toolDrafts?.taxSubMode ?? localTaxSubMode;
+  const setTaxSubMode = (next: "harvest" | "location") => {
+    setLocalTaxSubMode(next);
+    onToolDraftsChange?.({ taxSubMode: next });
+  };
 
   // Interactive DCA / Dividend / MER projection sliders
   const [monthlyContrib, setMonthlyContrib] = useState(
@@ -94,8 +105,16 @@ export function PortfolioView({
   const [merFee, setMerFee] = useState(0.2);
   const [horizonYears, setHorizonYears] = useState(15);
 
-  // 1. Real holdings & per-currency exposure via synced engines
-  const { holdings, exposure, allocationRows, totalHoldingsValue } = useMemo(() => {
+  // 1. Real holdings & per-currency exposure via synced engines (SC-01: NEVER sum mixed currencies)
+  const {
+    holdings,
+    exposure,
+    holdingsByCurrency,
+    primaryHoldingsSleeve,
+    secondaryHoldingsSleeves,
+    primaryValuation,
+    secondaryValuations,
+  } = useMemo(() => {
     const lastPriceBySymbol: Record<string, number | null> = {};
     for (const f of persona.fills) {
       lastPriceBySymbol[f.instrument] = f.price;
@@ -142,19 +161,28 @@ export function PortfolioView({
       })),
     );
 
-    const allocs = largestRemainderAllocation(computed.map((h) => h.currentValue));
-    const totalVal = computed.reduce((s, h) => s + Math.abs(h.currentValue), 0);
+    const byCcy = groupHoldingsByCurrency(computed, persona.instruments, currency);
+    const vals = computePerCurrencyValuations({
+      accountCurrency: currency,
+      startingBalance: persona.meta.account.startingBalance,
+      trades: persona.trades,
+      instruments: persona.instruments,
+      holdingsByCurrency: byCcy,
+      cashByCurrency: persona.cashByCurrency,
+    });
+    const primH = byCcy.find((s) => s.currency === currency) ?? byCcy[0];
+    const secH = byCcy.filter((s) => s.currency !== currency);
+    const primVal = vals.find((v) => v.currency === currency) ?? vals[0]!;
+    const secVals = vals.filter((v) => v.currency !== currency);
 
     return {
       holdings: computed,
       exposure: exp,
-      allocationRows: computed.map((h, i) => ({
-        holding: h,
-        weightPct: allocs[i]?.display ?? 0,
-        currency: persona.instruments.get(h.symbol)?.currency ?? currency,
-        assetClass: persona.instruments.get(h.symbol)?.assetClass ?? "stock",
-      })),
-      totalHoldingsValue: totalVal,
+      holdingsByCurrency: byCcy,
+      primaryHoldingsSleeve: primH,
+      secondaryHoldingsSleeves: secH,
+      primaryValuation: primVal,
+      secondaryValuations: secVals,
     };
   }, [persona, currency]);
 
@@ -196,30 +224,20 @@ export function PortfolioView({
       eqPts.map((p) => ({ ts: p.ts.toISOString(), equity: p.equity })),
     );
 
-    // Build MWR/XIRR cash-flow sequence (negative = contribution, positive = terminal value)
-    const primaryCash = persona.cashByCurrency[0]?.items ?? [];
-    const flowItems = primaryCash.filter(
-      (c) => c.type === "deposit" || c.type === "withdrawal",
+    // Single-currency XIRR strictly in primary account currency (SC-01 & SC-04)
+    const primaryCashSummary = persona.cashByCurrency.find(
+      (c) => c.currency === currency,
     );
-    const netContrib = flowItems.reduce((s, c) => s + c.amount, 0);
-    const flows: { ts: Date; amount: number }[] = flowItems.map((c) => ({
-      ts: new Date(c.ts),
-      amount: -c.amount,
-    }));
     const terminalTs =
       eqPts.length > 0
         ? eqPts[eqPts.length - 1]!.ts
         : new Date("2026-01-20T20:00:00Z");
-    const unrealizedTotal = holdings.reduce((s, h) => s + h.unrealized, 0);
-    const terminalVal =
-      (netContrib > 0 ? netContrib : startBal) +
-      persona.stats.netPnl +
-      unrealizedTotal +
-      primaryCash
-        .filter((c) => c.type === "dividend" || c.type === "interest")
-        .reduce((s, c) => s + c.amount, 0);
-    flows.push({ ts: terminalTs, amount: terminalVal });
-    const mwr = flows.length >= 3 ? xirr(flows) : null;
+    const xirrRes = computeCurrencyXirr({
+      currency,
+      cashSummary: primaryCashSummary,
+      valuation: primaryValuation,
+      terminalTs,
+    });
 
     return {
       indexPortfolio,
@@ -228,17 +246,17 @@ export function PortfolioView({
       portfolioReturnPct,
       benchReturnPct,
       vol,
-      mwr,
+      mwr: xirrRes.rate,
     };
-  }, [persona, holdings]);
+  }, [persona, currency, primaryValuation]);
 
-  // 3. Real DCA + Dividend + MER Projection via src/investor/core.ts
+  // 3. Real DCA + Dividend + MER Projection via src/investor/core.ts (single currency — SC-01)
   const projection = useMemo(() => {
     const startingValue = Math.max(
       10000,
       Math.round(
-        totalHoldingsValue > 0
-          ? totalHoldingsValue
+        primaryValuation.totalEquity > 0
+          ? primaryValuation.totalEquity
           : persona.meta.account.startingBalance + persona.stats.netPnl,
       ),
     );
@@ -252,7 +270,7 @@ export function PortfolioView({
       annualFeePct: merFee,
     });
   }, [
-    totalHoldingsValue,
+    primaryValuation.totalEquity,
     persona.meta.account.startingBalance,
     persona.stats.netPnl,
     monthlyContrib,
@@ -307,62 +325,63 @@ export function PortfolioView({
     return { symbol: targetSym, ledger, supFlags, isInvestorDemo: persona.meta.id === "jordan-investor" };
   }, [persona]);
 
-  // 6. Sleeves for Flexible Rebalancing Studio + Annual Dividend Dry Powder
+  // 6. Sleeves for Flexible Rebalancing Studio + Annual Dividend Dry Powder (strictly primary currency — SC-01)
   const { rebalanceSleeves, annualDividends } = useMemo(() => {
-    const eq = Math.max(
-      10000,
-      persona.meta.account.startingBalance + persona.stats.netPnl,
-    );
-    const totalDivs = persona.cashByCurrency.reduce((s, c) => s + c.dividends, 0);
-    const annDiv = totalDivs > 0 ? Math.round(totalDivs * 4) : Math.round(eq * 0.018);
+    const eq = Math.max(10000, primaryValuation.totalEquity);
+    const primaryCashDivs =
+      persona.cashByCurrency.find((c) => c.currency === currency)?.dividends ?? 0;
+    const annDiv =
+      primaryCashDivs > 0 ? Math.round(primaryCashDivs * 4) : Math.round(eq * 0.018);
 
     if (persona.meta.id === "jordan-investor") {
-      const valFor = (bucket: string, fallback: number) => {
-        const sum = allocationRows
-          .filter((r) => bucketForInstrument(r.holding.symbol, r.assetClass, persona.meta.id) === bucket)
+      const primaryRows = primaryHoldingsSleeve?.rows ?? [];
+      const valForSym = (prefix: string, fallback: number) => {
+        const sum = primaryRows
+          .filter((r) => r.holding.symbol.startsWith(prefix))
           .reduce((acc, r) => acc + Math.abs(r.holding.currentValue), 0);
         return sum > 0 ? Math.round(sum) : fallback;
       };
+      // Strictly CAD-listed holdings only (USD VOO sleeve is excluded rather than added unconverted)
       const sleeves: RebalanceSleeveInput[] = [
         {
           id: "core-etf",
-          label: "Core Global Equity ETFs (XEQT / VFV)",
+          label: "Core Global Equity ETF (XEQT · CAD)",
           ticker: "XEQT",
           unitPrice: 33.91,
           kind: "index_etf",
-          currentValue: valFor("Core Equity ETFs", 52000),
-          targetPct: 50,
+          currentValue: valForSym("XEQT", 31214),
+          targetPct: 45,
           drawdownPct: -4.8,
         },
         {
-          id: "us-etf",
-          label: "US S&P 500 Index ETF (VOO)",
-          ticker: "VOO",
-          unitPrice: 548.2,
+          id: "us-cad-etf",
+          label: "S&P 500 CAD-Listed ETF (VFV · CAD)",
+          ticker: "VFV",
+          unitPrice: 151.76,
           kind: "index_etf",
-          currentValue: valFor("US Index ETF (USD)", 21000),
+          currentValue: valForSym("VFV", 18211),
           targetPct: 25,
           drawdownPct: -7.4,
         },
         {
           id: "ca-banks",
-          label: "Canadian Bank Equity (RY)",
+          label: "Canadian Bank Equity (RY · CAD)",
           ticker: "RY",
           unitPrice: 171.5,
           kind: "single_stock",
-          currentValue: valFor("Canadian Banks", 11000),
-          targetPct: 10,
+          currentValue: valForSym("RY", 19458),
+          targetPct: 15,
           drawdownPct: -3.6,
         },
         {
-          id: "gold-reserve",
-          label: "Gold & Defensive Buffer (GLD / ZAG)",
-          ticker: "GLD",
-          unitPrice: 261.31,
-          kind: "precious_metals",
-          currentValue: Math.max(valFor("Fixed Income", 10000), 12500),
+          id: "bond-reserve",
+          label: "Defensive Bond & Reserve Buffer (ZAG · CAD)",
+          ticker: "ZAG",
+          unitPrice: 13.65,
+          kind: "bond_cash",
+          currentValue: valForSym("ZAG", 8190),
           targetPct: 15,
-          drawdownPct: 5.2,
+          drawdownPct: 1.2,
           isReserve: true,
         },
       ];
@@ -403,7 +422,7 @@ export function PortfolioView({
       },
     ];
     return { rebalanceSleeves: sleeves, annualDividends: annDiv };
-  }, [allocationRows, persona]);
+  }, [primaryHoldingsSleeve, primaryValuation.totalEquity, currency, persona]);
 
   // 7. Tax-Loss Harvest Lots (real underwater open lots + illustrative book when flat/green)
   const harvestBook = useMemo(() => {
@@ -582,13 +601,33 @@ export function PortfolioView({
       </div>
 
       {activeTab === "rebalance" ? (
-        <RebalanceStudioCard
-          personaId={persona.meta.id}
-          currency={currency}
-          initialSleeves={rebalanceSleeves}
-          annualDividends={annualDividends}
-          learnMode={learnMode}
-        />
+        <div className="space-y-3">
+          {secondaryHoldingsSleeves.length > 0 ? (
+            <div className="rounded border border-border bg-surface-raised px-3.5 py-2 font-mono text-[11px] text-muted-foreground">
+              Showing <strong className="text-foreground">{currency}</strong> sleeves only —{" "}
+              {secondaryHoldingsSleeves
+                .map(
+                  (s) =>
+                    `${s.currency} sleeve (${fmtCurrency(s.totalMark, s.currency)} across ${s.rows.map((r) => r.holding.symbol.split("@")[0]).join(", ")})`,
+                )
+                .join("; ")}{" "}
+              is tracked separately (never added unconverted to {currency} targets).
+            </div>
+          ) : null}
+          <RebalanceStudioCard
+            personaId={persona.meta.id}
+            currency={currency}
+            initialSleeves={rebalanceSleeves}
+            annualDividends={annualDividends}
+            learnMode={learnMode}
+            draft={toolDrafts?.rebalance}
+            onDraftChange={(patch) =>
+              onToolDraftsChange?.({
+                rebalance: { ...(toolDrafts?.rebalance ?? {}), ...patch },
+              })
+            }
+          />
+        </div>
       ) : activeTab === "watchlist" ? (
         <WatchlistRegimeCard
           compact={false}
@@ -598,12 +637,17 @@ export function PortfolioView({
         />
       ) : activeTab === "alternatives" ? (
         <AlternativesNetWorthCard
-          coreLiquidEquity={Math.max(
-            0,
-            totalHoldingsValue > 0
-              ? totalHoldingsValue
-              : persona.meta.account.startingBalance + persona.stats.netPnl,
-          )}
+          coreLiquidEquity={primaryValuation.totalEquity}
+          coreBreakdown={{
+            holdingsMark: primaryValuation.holdingsMark,
+            uninvestedCash: primaryValuation.uninvestedCash,
+          }}
+          secondaryCurrencySleeves={secondaryValuations.map((v) => ({
+            currency: v.currency,
+            totalEquity: v.totalEquity,
+            holdingsMark: v.holdingsMark,
+            uninvestedCash: v.uninvestedCash,
+          }))}
           currency={currency}
           items={altAssets}
           onItemsChange={onAltAssetsChange}
@@ -646,10 +690,23 @@ export function PortfolioView({
               lots={harvestBook.lots}
               isIllustrativeBook={harvestBook.isIllustrative}
               learnMode={learnMode}
+              draft={toolDrafts?.taxHarvest}
+              onDraftChange={(patch) =>
+                onToolDraftsChange?.({
+                  taxHarvest: { ...(toolDrafts?.taxHarvest ?? {}), ...patch },
+                })
+              }
             />
           ) : (
             <div className="space-y-4">
-              <AccountLocationCard currency={currency} learnMode={learnMode} />
+              <AccountLocationCard
+                currency={currency}
+                learnMode={learnMode}
+                holdings={toolDrafts?.accountLocations}
+                onHoldingsChange={(next) =>
+                  onToolDraftsChange?.({ accountLocations: next })
+                }
+              />
               <div className="rounded border border-border bg-card p-4">
                 <div className="mb-2 flex items-center justify-between">
                   <div className="flex items-center gap-1.5 text-sm font-semibold">
@@ -696,10 +753,10 @@ export function PortfolioView({
         </div>
       ) : (
         <>
-      {/* KPI Row: Benchmark Return, Volatility, XIRR, Holdings Value */}
+      {/* KPI Row: Realized Trading Return, Volatility, Single-Currency XIRR, Per-Currency Holdings (SC-01 & SC-04) */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded border border-border bg-card p-3.5">
-          <div className="text-xs text-muted-foreground">Account Return</div>
+          <div className="text-xs text-muted-foreground">Realized Trading Return</div>
           <div
             className={`mt-1 font-mono text-xl font-semibold tnum ${
               benchmarkMetrics.portfolioReturnPct >= 0 ? "text-up" : "text-down"
@@ -712,13 +769,14 @@ export function PortfolioView({
             vs {benchmarkMetrics.benchSymbol}:{" "}
             {benchmarkMetrics.benchReturnPct !== null
               ? `${benchmarkMetrics.benchReturnPct >= 0 ? "+" : ""}${benchmarkMetrics.benchReturnPct.toFixed(2)}%`
-              : "—"}
+              : "—"}{" "}
+            · excludes open MTM
           </div>
         </div>
 
         <div className="rounded border border-border bg-card p-3.5">
           <div className="text-xs text-muted-foreground">
-            Annualized Volatility (σ)
+            Realized Curve Volatility (σ)
           </div>
           <div className="mt-1 font-mono text-xl font-semibold tnum">
             {benchmarkMetrics.vol.sigma !== null
@@ -733,7 +791,7 @@ export function PortfolioView({
 
         <div className="rounded border border-border bg-card p-3.5">
           <div className="text-xs text-muted-foreground">
-            Money-Weighted Return (XIRR)
+            {currency} Sleeve Return (XIRR)
           </div>
           <div className="mt-1 font-mono text-xl font-semibold tnum">
             {benchmarkMetrics.mwr !== null
@@ -742,32 +800,45 @@ export function PortfolioView({
           </div>
           <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
             {benchmarkMetrics.mwr !== null
-              ? "Cash-flow adjusted (XIRR)"
-              : "Simple return (<3 cash flows)"}
+              ? `${currency} cash-flow adjusted (XIRR)`
+              : "Realized return (<2 cash flows)"}
           </div>
         </div>
 
         <div className="rounded border border-border bg-card p-3.5">
-          <div className="text-xs text-muted-foreground">Open Holdings Mark</div>
-          <div className="mt-1 font-mono text-xl font-semibold tnum">
-            {totalHoldingsValue > 0
-              ? fmtCompactCurrency(totalHoldingsValue, currency, { signed: false })
-              : fmtCurrency(0, currency)}
+          <div className="text-xs text-muted-foreground">
+            Open Holdings ({holdingsByCurrency.length > 1 ? "Per Currency" : currency})
+          </div>
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-mono text-lg font-semibold tnum">
+            {holdingsByCurrency.length === 0 ? (
+              <span>{fmtCurrency(0, currency)}</span>
+            ) : (
+              holdingsByCurrency.map((s, idx) => (
+                <span key={s.currency}>
+                  {idx > 0 ? (
+                    <span className="mr-2 text-muted-foreground">·</span>
+                  ) : null}
+                  {fmtCompactCurrency(s.totalMark, s.currency, { signed: false })}
+                </span>
+              ))
+            )}
           </div>
           <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
             {holdings.length} open position{holdings.length === 1 ? "" : "s"} ·{" "}
-            {exposure.length} currency sleeve{exposure.length === 1 ? "" : "s"}
+            {holdingsByCurrency.length > 1
+              ? "never summed unconverted"
+              : `${currency} cash ${fmtCompactCurrency(primaryValuation.uninvestedCash, currency, { signed: false })}`}
           </div>
         </div>
       </div>
 
-      {/* Index-100 Portfolio vs Benchmark */}
+      {/* Index-100 Realized Curve vs Benchmark */}
       <div className="rounded border border-border bg-card p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <TrendingUp className="h-4 w-4 text-primary" />
             <h2 className="text-base font-semibold">
-              Portfolio vs. Synthetic Benchmark (Normalized Index-100)
+              Realized Trading Curve vs. Synthetic Benchmark (Index-100)
             </h2>
           </div>
           <div className="flex items-center gap-3 font-mono text-[11px] text-muted-foreground">
@@ -825,15 +896,21 @@ export function PortfolioView({
             </p>
           ) : (
             <div className="space-y-3">
-              {/* Visual Holdings Allocation Stacked Bar (largestRemainderAllocation -> 100.0%) */}
-              {allocationRows.length > 0 ? (
-                <div className="space-y-1.5 rounded border border-border bg-surface-raised p-2.5">
+              {/* Per-Currency Holdings Allocation Stacked Bars (SC-01: each currency sums to 100.0% independently) */}
+              {holdingsByCurrency.map((sleeve) => (
+                <div
+                  key={sleeve.currency}
+                  className="space-y-1.5 rounded border border-border bg-surface-raised p-2.5"
+                >
                   <div className="flex items-center justify-between font-mono text-[10px] uppercase text-muted-foreground">
-                    <span>Holdings Weight Breakdown</span>
+                    <span>
+                      {sleeve.currency} Holdings Weight Breakdown (
+                      {fmtCurrency(sleeve.totalMark, sleeve.currency)})
+                    </span>
                     <span>Sum: 100.0%</span>
                   </div>
                   <div className="flex h-3 w-full overflow-hidden rounded-sm bg-background">
-                    {allocationRows.map((row, idx) => {
+                    {sleeve.rows.map((row, idx) => {
                       const colors = [
                         "bg-chart-1",
                         "bg-chart-3",
@@ -847,13 +924,13 @@ export function PortfolioView({
                           key={row.holding.symbol}
                           className={`h-full ${colors[idx % colors.length]}`}
                           style={{ width: `${row.weightPct.toFixed(1)}%` }}
-                          title={`${row.holding.symbol}: ${row.weightPct.toFixed(1)}%`}
+                          title={`${row.holding.symbol}: ${row.weightPct.toFixed(1)}% of ${sleeve.currency} sleeve`}
                         />
                       );
                     })}
                   </div>
                   <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] text-muted-foreground">
-                    {allocationRows.map((row) => (
+                    {sleeve.rows.map((row) => (
                       <span key={row.holding.symbol}>
                         <strong className="text-foreground">
                           {row.holding.symbol.split("@")[0]}
@@ -863,7 +940,7 @@ export function PortfolioView({
                     ))}
                   </div>
                 </div>
-              ) : null}
+              ))}
 
               {exposure.map((sleeve) => (
                 <div

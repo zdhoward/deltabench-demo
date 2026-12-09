@@ -282,4 +282,30 @@ describe("investor-tools pure engines", () => {
     expect(high.actualWinPct).toBe(50);
     expect(high.edgePp).toBe(-35);
   });
+
+  it("distinguishes fast-vs-slow SMA spread from current-ratio-vs-slow SMA in ratio summary (SC-08)", () => {
+    // 10 sessions: denominator flat at 100; numerator = 100 for 6 bars, 110 for 3 bars, 130 on final bar.
+    // Ratios: [1, 1, 1, 1, 1, 1, 1.1, 1.1, 1.1, 1.3]
+    // fast=3 SMA = (1.1 + 1.1 + 1.3)/3 = 1.1667; slow=5 SMA = (1 + 1.1 + 1.1 + 1.1 + 1.3)/5 = 1.12
+    // spreadPct = (1.1667 - 1.12)/1.12 ≈ +4.17%, while lastRatio (1.30) vs slow (1.12) = +16.07%
+    const baseAsset = buildWatchlistRegimes(3, 5)[0]!;
+    const num = {
+      ...baseAsset,
+      symbol: "GLD",
+      name: "Gold",
+      closes: [100, 100, 100, 100, 100, 100, 110, 110, 110, 130],
+    };
+    const den = {
+      ...baseAsset,
+      symbol: "SPY",
+      name: "S&P",
+      closes: Array.from({ length: 10 }, () => 100),
+    };
+    const res = computeAssetRatioRegime(num, den, 3, 5);
+    expect(res.lastRatio).toBe(1.3);
+    expect(res.spreadPct).toBeCloseTo(4.17, 1);
+    expect(res.ratioVsSlowSmaPct).toBeCloseTo(16.07, 1);
+    expect(res.interpretation).toContain("3d SMA is +4.2% vs its 5d SMA");
+    expect(res.interpretation).toContain("current ratio 1.3000 is +16.1% vs 5d SMA");
+  });
 });

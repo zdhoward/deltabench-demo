@@ -28,6 +28,7 @@ import { ParamSweepChart } from "../components/ParamSweepChart.js";
 import { LearnCallout } from "../components/LearnCallout.js";
 import type {
   BacktestBaselineSnapshot,
+  BacktestDraft,
   ComputedPersonaState,
   PaletteId,
 } from "../types.js";
@@ -187,22 +188,68 @@ export function BacktestView({
   learnMode,
   baseline,
   onBaselineChange,
+  draft,
+  onDraftChange,
 }: {
   persona: ComputedPersonaState;
   palette: PaletteId;
   learnMode: boolean;
   baseline: BacktestBaselineSnapshot | null;
   onBaselineChange: (next: BacktestBaselineSnapshot | null) => void;
+  draft?: Partial<BacktestDraft> | undefined;
+  onDraftChange?: ((patch: Partial<BacktestDraft>) => void) | undefined;
 }) {
   const def = persona.meta.defaultBacktest;
-  const [symbol, setSymbol] = useState(def.symbol);
-  const [direction, setDirection] = useState<"long" | "short">("long");
-  const [entryKind, setEntryKind] = useState<EntryRuleKind>("close_above_sma");
-  const [entryParam, setEntryParam] = useState(def.entryFastSma);
-  const [exitKind, setExitKind] = useState<ExitRuleKind>("rsi_plus_sma");
-  const [exitParam, setExitParam] = useState(def.exitRsi);
-  const [contracts, setContracts] = useState(def.contracts);
-  const [commission, setCommission] = useState(def.commissionPerContract);
+  const [localSymbol, setLocalSymbol] = useState(def.symbol);
+  const [localDirection, setLocalDirection] = useState<"long" | "short">("long");
+  const [localEntryKind, setLocalEntryKind] = useState<EntryRuleKind>("close_above_sma");
+  const [localEntryParam, setLocalEntryParam] = useState(def.entryFastSma);
+  const [localExitKind, setLocalExitKind] = useState<ExitRuleKind>("rsi_plus_sma");
+  const [localExitParam, setLocalExitParam] = useState(def.exitRsi);
+  const [localContracts, setLocalContracts] = useState(def.contracts);
+  const [localCommission, setLocalCommission] = useState(def.commissionPerContract);
+
+  const symbol = draft?.symbol ?? localSymbol;
+  const direction = draft?.direction ?? localDirection;
+  const entryKind = draft?.entryKind ?? localEntryKind;
+  const entryParam = draft?.entryParam ?? localEntryParam;
+  const exitKind = draft?.exitKind ?? localExitKind;
+  const exitParam = draft?.exitParam ?? localExitParam;
+  const contracts = draft?.contracts ?? localContracts;
+  const commission = draft?.commission ?? localCommission;
+
+  const setSymbol = (v: string) => {
+    setLocalSymbol(v);
+    onDraftChange?.({ symbol: v });
+  };
+  const setDirection = (v: "long" | "short") => {
+    setLocalDirection(v);
+    onDraftChange?.({ direction: v });
+  };
+  const setEntryKind = (v: EntryRuleKind) => {
+    setLocalEntryKind(v);
+    onDraftChange?.({ entryKind: v });
+  };
+  const setEntryParam = (v: number) => {
+    setLocalEntryParam(v);
+    onDraftChange?.({ entryParam: v });
+  };
+  const setExitKind = (v: ExitRuleKind) => {
+    setLocalExitKind(v);
+    onDraftChange?.({ exitKind: v });
+  };
+  const setExitParam = (v: number) => {
+    setLocalExitParam(v);
+    onDraftChange?.({ exitParam: v });
+  };
+  const setContracts = (v: number) => {
+    setLocalContracts(v);
+    onDraftChange?.({ contracts: v });
+  };
+  const setCommission = (v: number) => {
+    setLocalCommission(v);
+    onDraftChange?.({ commission: v });
+  };
   const [trainSessions, setTrainSessions] = useState(120);
   const [testSessions, setTestSessions] = useState(40);
   const [embargoSessions, setEmbargoSessions] = useState(2);

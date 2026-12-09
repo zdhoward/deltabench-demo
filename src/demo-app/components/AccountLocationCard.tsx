@@ -54,12 +54,26 @@ const DEFAULT_HOLDINGS: AccountLocationHolding[] = [
 export function AccountLocationCard({
   currency,
   learnMode,
+  holdings: controlledHoldings,
+  onHoldingsChange,
 }: {
   currency: string;
   learnMode: boolean;
+  holdings?: AccountLocationHolding[] | undefined;
+  onHoldingsChange?: ((next: AccountLocationHolding[]) => void) | undefined;
 }) {
-  const [holdings, setHoldings] =
+  const [localHoldings, setLocalHoldings] =
     useState<AccountLocationHolding[]>(DEFAULT_HOLDINGS);
+  const holdings = controlledHoldings ?? localHoldings;
+  const setHoldings = (
+    updater:
+      | AccountLocationHolding[]
+      | ((prev: AccountLocationHolding[]) => AccountLocationHolding[]),
+  ) => {
+    const next = typeof updater === "function" ? updater(holdings) : updater;
+    if (onHoldingsChange) onHoldingsChange(next);
+    else setLocalHoldings(next);
+  };
 
   const audit = useMemo(() => auditAccountLocations(holdings), [holdings]);
 
@@ -88,13 +102,13 @@ export function AccountLocationCard({
           <div className="flex items-center gap-2">
             <Landmark className="h-4 w-4 text-primary" />
             <h2 className="text-base font-semibold">
-              TFSA / RRSP / Margin Account-Location Optimizer
+              TFSA / RRSP / Margin Account-Location Rules Explorer
             </h2>
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Test where each ETF or reserve sits across registered and taxable
-            accounts to avoid unnecessary withholding tax, bond interest drag,
-            and cross-account superficial-loss traps.
+            Inspect how general Canadian account-location rules apply to sample ETF
+            and reserve buckets (withholding treaty, bond interest sheltering, and
+            taxable loss-harvesting eligibility).
           </p>
         </div>
 
@@ -108,7 +122,7 @@ export function AccountLocationCard({
                   : "border-down/40 bg-down/15 text-down"
             }`}
           >
-            Location Efficiency: {audit.score}/100
+            Rule Alignment: {audit.score}/100
           </span>
           {audit.inefficientCount > 0 ? (
             <button
@@ -117,7 +131,7 @@ export function AccountLocationCard({
               className="inline-flex cursor-pointer items-center gap-1 rounded bg-primary px-2.5 py-1 font-mono text-[11px] font-medium text-primary-foreground hover:opacity-90"
             >
               <Sparkles className="h-3 w-3" />
-              Preview Optimized Placement
+              Apply Sample Tax-Rule Mapping
             </button>
           ) : null}
         </div>
@@ -125,8 +139,8 @@ export function AccountLocationCard({
 
       <LearnCallout
         show={learnMode}
-        title="Why account location matters almost as much as asset selection"
-        body="In Canada, holding a US-listed ETF like VOO inside a TFSA loses 15% of its dividends to IRS withholding tax, whereas an RRSP is treaty-exempt. Meanwhile, tax-loss harvesting ONLY works inside a taxable Margin account — and rebuying the same ETF in your TFSA/RRSP within 30 days still triggers the superficial-loss rule!"
+        title="How Canadian account-location tax rules differ by asset type"
+        body="General Canadian tax-rule mechanics: US-listed ETFs held in a TFSA are typically subject to 15% US dividend withholding, whereas RRSPs have treaty exemption; bond interest is sheltered in registered accounts; and capital losses can only be claimed in taxable Margin accounts (subject to 30-day superficial-loss rules across accounts). Illustrative rules only — does not model contribution room, income brackets, or personal tax advice."
       />
 
       <div className="space-y-2">

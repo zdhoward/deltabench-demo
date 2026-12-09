@@ -20,6 +20,7 @@ import {
   type RebalanceSleeveInput,
   type RebalanceStyle,
 } from "../investor-tools.js";
+import type { RebalanceDraft } from "../types.js";
 import { LearnCallout } from "./LearnCallout.js";
 
 export function RebalanceStudioCard({
@@ -28,33 +29,89 @@ export function RebalanceStudioCard({
   initialSleeves,
   annualDividends,
   learnMode,
+  draft,
+  onDraftChange,
 }: {
   personaId: string;
   currency: string;
   initialSleeves: RebalanceSleeveInput[];
   annualDividends: number;
   learnMode: boolean;
+  draft?: Partial<RebalanceDraft> | undefined;
+  onDraftChange?: ((patch: Partial<RebalanceDraft>) => void) | undefined;
 }) {
-  const [style, setStyle] = useState<RebalanceStyle>(
+  const [localStyle, setLocalStyle] = useState<RebalanceStyle>(
     personaId === "jordan-investor" ? "cash_discount" : "traditional",
   );
-  const [discountWeighting, setDiscountWeighting] =
+  const [localDiscountWeighting, setLocalDiscountWeighting] =
     useState<DiscountWeighting>("drawdown");
-  const [newCash, setNewCash] = useState<number>(
+  const [localNewCash, setLocalNewCash] = useState<number>(
     personaId === "jordan-investor" ? 2500 : 1500,
   );
-  const [cadence, setCadence] = useState<"biweekly" | "monthly" | "custom">("monthly");
-  const [includeDividends, setIncludeDividends] = useState<boolean>(false);
+  const [localCadence, setLocalCadence] = useState<"biweekly" | "monthly" | "custom">("monthly");
+  const [localIncludeDividends, setLocalIncludeDividends] = useState<boolean>(false);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const [showAlerts, setShowAlerts] = useState<boolean>(false);
-  const [driftThreshold, setDriftThreshold] = useState<number>(5);
-  const [reserveRotatePct, setReserveRotatePct] = useState<number>(25);
-  const [equitiesDiscounted, setEquitiesDiscounted] = useState<boolean>(true);
-  const [targets, setTargets] = useState<Record<string, number>>(() => {
+  const [localDriftThreshold, setLocalDriftThreshold] = useState<number>(5);
+  const [localReserveRotatePct, setLocalReserveRotatePct] = useState<number>(25);
+  const [localEquitiesDiscounted, setLocalEquitiesDiscounted] = useState<boolean>(true);
+  const [localTargets, setLocalTargets] = useState<Record<string, number>>(() => {
     const map: Record<string, number> = {};
     for (const s of initialSleeves) map[s.id] = s.targetPct;
     return map;
   });
+
+  const style = draft?.style ?? localStyle;
+  const discountWeighting = draft?.discountWeighting ?? localDiscountWeighting;
+  const newCash = draft?.newCash ?? localNewCash;
+  const cadence = draft?.cadence ?? localCadence;
+  const includeDividends = draft?.includeDividends ?? localIncludeDividends;
+  const driftThreshold = draft?.driftThreshold ?? localDriftThreshold;
+  const reserveRotatePct = draft?.reserveRotatePct ?? localReserveRotatePct;
+  const equitiesDiscounted = draft?.equitiesDiscounted ?? localEquitiesDiscounted;
+  const targets = draft?.targets ?? localTargets;
+
+  const setStyle = (v: RebalanceStyle) => {
+    setLocalStyle(v);
+    onDraftChange?.({ style: v });
+  };
+  const setDiscountWeighting = (v: DiscountWeighting) => {
+    setLocalDiscountWeighting(v);
+    onDraftChange?.({ discountWeighting: v });
+  };
+  const setNewCash = (v: number) => {
+    setLocalNewCash(v);
+    onDraftChange?.({ newCash: v });
+  };
+  const setCadence = (v: "biweekly" | "monthly" | "custom") => {
+    setLocalCadence(v);
+    onDraftChange?.({ cadence: v });
+  };
+  const setIncludeDividends = (v: boolean) => {
+    setLocalIncludeDividends(v);
+    onDraftChange?.({ includeDividends: v });
+  };
+  const setDriftThreshold = (v: number) => {
+    setLocalDriftThreshold(v);
+    onDraftChange?.({ driftThreshold: v });
+  };
+  const setReserveRotatePct = (v: number) => {
+    setLocalReserveRotatePct(v);
+    onDraftChange?.({ reserveRotatePct: v });
+  };
+  const setEquitiesDiscounted = (v: boolean) => {
+    setLocalEquitiesDiscounted(v);
+    onDraftChange?.({ equitiesDiscounted: v });
+  };
+  const setTargets = (
+    updater:
+      | Record<string, number>
+      | ((prev: Record<string, number>) => Record<string, number>),
+  ) => {
+    const next = typeof updater === "function" ? updater(targets) : updater;
+    setLocalTargets(next);
+    onDraftChange?.({ targets: next });
+  };
 
   const sleevesWithTargets = useMemo(
     () =>
@@ -169,8 +226,8 @@ export function RebalanceStudioCard({
 
       <LearnCallout
         show={learnMode}
-        title="Why flexible rebalancing beats one-size-fits-all rules"
-        body="Traditional rebalancing sells winners and triggers taxes/commissions. For broad index ETFs, routing new cash into discounted sleeves lets winners keep compounding with zero sells — while pairing a Gold/Defensive reserve lets you deploy extra cash into market dips without touching core shares. Single-company stocks carry idiosyncratic risk, so they are automatically flagged."
+        title="Comparing rebalancing rule modes"
+        body="Each rule mode illustrates a different user-selected trade-off: traditional band rebalancing trims overweight sleeves and adds to underweight ones; no-sell cash routing allocates 100% of new contributions into underweight or discounted sleeves without selling shares; reserve rotation deploys a user-set share of a defensive sleeve during user-flagged equity drawdowns. Single-company stocks carry idiosyncratic risk and are flagged."
       />
 
       {/* 3 Rebalance Philosophy Cards */}

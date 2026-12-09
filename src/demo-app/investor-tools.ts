@@ -135,7 +135,7 @@ export function computeFlexibleRebalance(params: {
     }
     regimeNote =
       discountWeighting === "drawdown"
-        ? "No-sell discount mode: routes 100% of new cash into your most discounted sleeves so winners keep compounding with zero realized losses."
+        ? "No-sell discount mode: routes 100% of new cash into your most discounted sleeves without selling existing positions (zero realized gains or losses from sells)."
         : "No-sell cash-flow mode: routes 100% of new cash into underweight sleeves without selling existing positions.";
   } else {
     // Reserve-Funded Rotation (e.g., Gold / Defensive Buffer)
@@ -854,6 +854,7 @@ export interface AssetRatioRegime {
   slowSmaSeries: (number | null)[];
   lastRatio: number;
   spreadPct: number;
+  ratioVsSlowSmaPct: number;
   percentile140d: number; // 0..100
   regime: "above" | "below";
   interpretation: string;
@@ -880,6 +881,8 @@ export function computeAssetRatioRegime(
   const fastVal = fastSmaSeries[lastIdx] ?? lastRatio;
   const slowVal = slowSmaSeries[lastIdx] ?? lastRatio;
   const spreadPct = slowVal > 0 ? r2(((fastVal - slowVal) / slowVal) * 100) : 0;
+  const ratioVsSlowSmaPct =
+    slowVal > 0 ? r2(((lastRatio - slowVal) / slowVal) * 100) : 0;
   const sorted = [...ratios].sort((a, b) => a - b);
   const rankIdx = sorted.findIndex((v) => v >= lastRatio);
   const percentile140d =
@@ -888,10 +891,12 @@ export function computeAssetRatioRegime(
       : 50;
   const regime: "above" | "below" = fastVal >= slowVal ? "above" : "below";
 
+  const signedSpread = `${spreadPct >= 0 ? "+" : ""}${spreadPct.toFixed(1)}%`;
+  const signedRatioVsSlow = `${ratioVsSlowSmaPct >= 0 ? "+" : ""}${ratioVsSlowSmaPct.toFixed(1)}%`;
   const interpretation =
     regime === "above"
-      ? `${num.symbol}/${den.symbol} is ${spreadPct >= 0 ? "+" : ""}${spreadPct.toFixed(1)}% above its ${slow}d SMA (${percentile140d}th percentile of 140d range) — ${num.symbol} is currently outperforming ${den.symbol}.`
-      : `${num.symbol}/${den.symbol} is ${spreadPct.toFixed(1)}% below its ${slow}d SMA (${percentile140d}th percentile of 140d range) — ${num.symbol} is currently discounted relative to ${den.symbol}.`;
+      ? `${num.symbol}/${den.symbol} ${fast}d SMA is ${signedSpread} vs its ${slow}d SMA (current ratio ${lastRatio.toFixed(4)} is ${signedRatioVsSlow} vs ${slow}d SMA; ${percentile140d}th pct of ${ratios.length}d range).`
+      : `${num.symbol}/${den.symbol} ${fast}d SMA is ${signedSpread} vs its ${slow}d SMA (current ratio ${lastRatio.toFixed(4)} is ${signedRatioVsSlow} vs ${slow}d SMA; ${percentile140d}th pct of ${ratios.length}d range).`;
 
   return {
     pairLabel: `${num.symbol} / ${den.symbol}`,
@@ -902,6 +907,7 @@ export function computeAssetRatioRegime(
     slowSmaSeries,
     lastRatio,
     spreadPct,
+    ratioVsSlowSmaPct,
     percentile140d,
     regime,
     interpretation,

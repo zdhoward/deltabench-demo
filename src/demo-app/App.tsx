@@ -61,6 +61,7 @@ import type {
   PortfolioSubTab,
   RawJournalEntry,
   ReceiptsSelection,
+  SessionToolDrafts,
 } from "./types.js";
 
 const NAV_GROUPS: readonly {
@@ -184,6 +185,12 @@ export function App() {
   const [backtestBaselines, setBacktestBaselines] = useState<
     Record<string, BacktestBaselineSnapshot | null>
   >({});
+  const [toolDraftsByPersona, setToolDraftsByPersona] = useState<
+    Record<string, SessionToolDrafts>
+  >({});
+  const [playbookEdited, setPlaybookEdited] = useState(false);
+  const [altsEdited, setAltsEdited] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [sessionPlans, setSessionPlans] = useState<
     Record<string, SessionRiskPlan>
   >(() => {
@@ -309,7 +316,20 @@ export function App() {
     Object.keys(journalDrafts).length > 0 ||
     customWatchlist.length > 0 ||
     Object.values(sessionPlans).some((p) => p.checkedIn) ||
-    Object.values(backtestBaselines).some(Boolean);
+    Object.values(backtestBaselines).some(Boolean) ||
+    Object.keys(toolDraftsByPersona).length > 0 ||
+    playbookEdited ||
+    altsEdited;
+
+  const patchToolDraft = useCallback(
+    (personaId: string, patch: Partial<SessionToolDrafts>) => {
+      setToolDraftsByPersona((prev) => ({
+        ...prev,
+        [personaId]: { ...(prev[personaId] ?? {}), ...patch },
+      }));
+    },
+    [],
+  );
 
   const handleResetSession = useCallback(() => {
     setExtraFillsByPersona({});
@@ -317,6 +337,10 @@ export function App() {
     setJournalDrafts({});
     setCustomWatchlist([]);
     setBacktestBaselines({});
+    setToolDraftsByPersona({});
+    setPlaybookEdited(false);
+    setAltsEdited(false);
+    setConfirmReset(false);
     const resetPlans: Record<string, SessionRiskPlan> = {};
     const resetPlaybooks: Record<string, PlaybookSetup[]> = {};
     const resetAlts: Record<string, AlternativeAssetItem[]> = {};
@@ -679,15 +703,40 @@ export function App() {
 
                 {hasSessionEdits ? (
                   <div className="border-t border-border pt-2">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleResetSession}
-                      className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-warning hover:bg-warning/10"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Reset All Session Edits
-                    </button>
+                    {!confirmReset ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => setConfirmReset(true)}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-warning hover:bg-warning/10"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Reset All Session Edits
+                      </button>
+                    ) : (
+                      <div className="space-y-1.5 rounded border border-warning/40 bg-warning/10 p-2">
+                        <div className="text-[11px] text-warning">
+                          Clear imports, journal drafts, tool edits, watchlist, and alternatives?
+                        </div>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={handleResetSession}
+                            className="flex-1 cursor-pointer rounded bg-warning px-2 py-1 font-mono text-[11px] font-semibold text-background hover:opacity-90"
+                          >
+                            Confirm Reset
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmReset(false)}
+                            className="cursor-pointer rounded border border-border bg-card px-2 py-1 font-mono text-[11px] text-muted-foreground hover:text-foreground"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -740,11 +789,16 @@ export function App() {
               customWatchlist={customWatchlist}
               onCustomWatchlistChange={setCustomWatchlist}
               altAssets={altsByPersona[activePersona.meta.id] ?? INITIAL_ALT_ASSETS}
-              onAltAssetsChange={(next) =>
+              onAltAssetsChange={(next) => {
+                setAltsEdited(true);
                 setAltsByPersona((prev) => ({
                   ...prev,
                   [activePersona.meta.id]: next,
-                }))
+                }));
+              }}
+              toolDrafts={toolDraftsByPersona[activePersona.meta.id]}
+              onToolDraftsChange={(patch) =>
+                patchToolDraft(activePersona.meta.id, patch)
               }
             />
           ) : activeTab === "trades" ? (
@@ -772,7 +826,8 @@ export function App() {
                 playbookByPersona[activePersona.meta.id] ??
                 defaultSetupsForPersona(activePersona.meta.id)
               }
-              onAddSetup={(setup) =>
+              onAddSetup={(setup) => {
+                setPlaybookEdited(true);
                 setPlaybookByPersona((prev) => ({
                   ...prev,
                   [activePersona.meta.id]: [
@@ -780,8 +835,8 @@ export function App() {
                       defaultSetupsForPersona(activePersona.meta.id)),
                     setup,
                   ],
-                }))
-              }
+                }));
+              }}
               onAddNote={handleAddJournalNote}
               onInspectReceipts={setReceipts}
               onNavigate={navigate}
@@ -813,6 +868,15 @@ export function App() {
                   ...prev,
                   [activePersona.meta.id]: next,
                 }))
+              }
+              draft={toolDraftsByPersona[activePersona.meta.id]?.backtest}
+              onDraftChange={(patch) =>
+                patchToolDraft(activePersona.meta.id, {
+                  backtest: {
+                    ...(toolDraftsByPersona[activePersona.meta.id]?.backtest ?? {}),
+                    ...patch,
+                  },
+                })
               }
             />
           )}
