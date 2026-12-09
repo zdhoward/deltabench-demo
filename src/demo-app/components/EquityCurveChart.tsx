@@ -106,13 +106,13 @@ export function EquityCurveChart({
 
     if (benchmark && benchmark.length >= 2) {
       const benchColor =
-        benchmarkAccent === "primary" ? primary : withAlpha(muted, 0.8);
+        benchmarkAccent === "primary" ? primary : withAlpha(muted, 0.92);
       const benchSeries = chart.addSeries(LineSeries, {
         color: benchColor,
-        lineWidth: benchmarkAccent === "primary" ? 2 : 1,
+        lineWidth: 2,
         lineStyle: 2,
         priceLineVisible: false,
-        lastValueVisible: benchmarkAccent === "primary",
+        lastValueVisible: true,
       });
       const bMap = new Map<number, number>();
       for (const pt of benchmark) {
@@ -186,9 +186,19 @@ export function EquityCurveChart({
     );
   }
 
+  const firstVal = equity[0]?.equity ?? baseline;
+  const lastVal = equity[equity.length - 1]?.equity ?? baseline;
+  const pctMove = firstVal !== 0 ? (((lastVal - firstVal) / Math.abs(firstVal)) * 100).toFixed(1) : "0.0";
+
   return (
     <div className="space-y-1.5">
-      <div ref={containerRef} className="w-full" style={{ height }} />
+      <div
+        ref={containerRef}
+        role="img"
+        aria-label={`Equity curve from ${firstVal.toFixed(0)} to ${lastVal.toFixed(0)} (${Number(pctMove) >= 0 ? "+" : ""}${pctMove}%)${benchmark && benchmark.length >= 2 ? " with dashed comparison line" : ""}`}
+        className="w-full"
+        style={{ height }}
+      />
       {showUnderwater ? (
         <div className="border-t border-border/60 pt-1">
           <div className="mb-0.5 flex items-center justify-between font-mono text-[10px] text-muted-foreground">

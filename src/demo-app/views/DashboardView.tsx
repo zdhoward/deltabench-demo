@@ -28,6 +28,7 @@ import type {
   ComputedPersonaState,
   NavTab,
   PaletteId,
+  PortfolioSubTab,
   ReceiptsSelection,
 } from "../types.js";
 
@@ -39,6 +40,7 @@ export function DashboardView({
   persona,
   palette,
   learnMode,
+  unjournaledCount,
   sessionPlan,
   onSessionPlanChange,
   onOpenSizer,
@@ -48,10 +50,11 @@ export function DashboardView({
   persona: ComputedPersonaState;
   palette: PaletteId;
   learnMode: boolean;
+  unjournaledCount: number;
   sessionPlan: SessionRiskPlan;
   onSessionPlanChange: (next: SessionRiskPlan) => void;
   onOpenSizer: () => void;
-  onNavigate: (tab: NavTab) => void;
+  onNavigate: (tab: NavTab, sub?: PortfolioSubTab) => void;
   onInspectReceipts: (sel: ReceiptsSelection) => void;
 }) {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -172,136 +175,111 @@ export function DashboardView({
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
               {persona.meta.account.name}
             </h1>
-            <span className="rounded border border-border bg-surface-raised px-2 py-0.5 font-mono text-[11px] uppercase text-muted-foreground">
+            <span className="rounded border border-border bg-surface-raised px-2 py-0.5 font-mono text-[10px] uppercase text-muted-foreground">
               {persona.meta.account.kind} · {currency} · {persona.meta.account.timeZone}
             </span>
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {persona.meta.tagline}
-          </p>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          {persona.meta.highlights.map((h) => (
-            <span
-              key={h}
-              className="rounded border border-border bg-card px-2 py-1 font-mono text-[11px] text-muted-foreground"
-            >
-              {h}
+
+        {/* Inline Scope Filter Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded border border-border bg-card p-1">
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: 60, label: "60d" },
+                { id: 30, label: "30d" },
+              ] as const
+            ).map((r) => (
+              <button
+                key={String(r.id)}
+                type="button"
+                aria-pressed={windowDays === r.id}
+                onClick={() => {
+                  setWindowDays(r.id);
+                  setSelectedDay(null);
+                }}
+                className={`cursor-pointer rounded px-2 py-0.5 font-mono text-[11px] ${
+                  windowDays === r.id
+                    ? "bg-primary/15 text-primary font-medium"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1 rounded border border-border bg-card p-1">
+            {symbols.map((sym) => (
+              <button
+                key={sym}
+                type="button"
+                aria-pressed={symbolFilter === sym}
+                onClick={() => {
+                  setSymbolFilter(sym);
+                  setSelectedDay(null);
+                }}
+                className={`cursor-pointer rounded px-2 py-0.5 font-mono text-[11px] ${
+                  symbolFilter === sym
+                    ? "bg-primary/15 text-primary font-medium"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {sym === "all" ? "All Symbols" : sym.split("@")[0]}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Single Primary Next Action Strip (UX-01) */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded border border-primary/40 bg-primary/10 px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+          <Sparkles className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          {unjournaledCount > 0 ? (
+            <span>
+              <strong className="text-foreground">
+                {unjournaledCount} trade{unjournaledCount === 1 ? "" : "s"} waiting for review.
+              </strong>
+              {counterfactual && counterfactual.delta > 0 ? (
+                <span className="ml-1.5 text-muted-foreground">
+                  Tagged mistakes ({counterfactual.tags.join(", ")}) account for{" "}
+                  <span className="font-mono font-semibold text-down tnum">
+                    {fmtCurrency(-counterfactual.delta, currency, { signed: true })}
+                  </span>{" "}
+                  across {counterfactual.removedIds.length} trades.
+                </span>
+              ) : null}
             </span>
-          ))}
-        </div>
-      </div>
-
-      {/* Interactive Scope Filter Bar (Time Window + Instrument) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-card px-3.5 py-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 font-mono text-[10px] uppercase text-muted-foreground">
-            Range
-          </span>
-          {(
-            [
-              { id: "all", label: "All Time" },
-              { id: 60, label: "Last 60d" },
-              { id: 30, label: "Last 30d" },
-            ] as const
-          ).map((r) => (
-            <button
-              key={String(r.id)}
-              type="button"
-              onClick={() => {
-                setWindowDays(r.id);
-                setSelectedDay(null);
-              }}
-              className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
-                windowDays === r.id
-                  ? "border-primary bg-primary/15 text-primary"
-                  : "border-border bg-surface-raised text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 font-mono text-[10px] uppercase text-muted-foreground">
-            Symbol
-          </span>
-          {symbols.map((sym) => (
-            <button
-              key={sym}
-              type="button"
-              onClick={() => {
-                setSymbolFilter(sym);
-                setSelectedDay(null);
-              }}
-              className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
-                symbolFilter === sym
-                  ? "border-primary bg-primary/15 text-primary"
-                  : "border-border bg-surface-raised text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {sym === "all" ? "All" : sym.split("@")[0]}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Hero Behavioral Aha! Strip */}
-      <PreMarketCheckInCard
-        plan={sessionPlan}
-        currency={currency}
-        onChange={onSessionPlanChange}
-        onOpenSizer={onOpenSizer}
-      />
-
-      <WatchlistRegimeCard
-        compact={true}
-        onOpenPortfolio={() => onNavigate("portfolio")}
-      />
-
-      <LearnCallout
-        show={learnMode}
-        title="How to read your Trading Dashboard"
-        body="Profit Factor (gross wins ÷ gross losses) above 1.5 shows healthy edge; the dashed What-If line on the equity chart reveals how much higher your balance would be without your top tagged mistakes. Click any calendar day or habit card to drill straight into the source trades."
-      />
-      {counterfactual && counterfactual.delta > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-primary/40 bg-primary/10 px-4 py-3">
-          <div className="flex items-start gap-2.5">
-            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-            <div className="text-sm">
-              <span className="font-semibold text-foreground">
-                What-If Mistake Impact:{" "}
-              </span>
-              Skipping{" "}
-              <span className="font-mono text-xs text-primary">
-                {counterfactual.removedIds.length}
-              </span>{" "}
-              trades tagged{" "}
+          ) : counterfactual && counterfactual.delta > 0 ? (
+            <span>
+              <strong className="text-foreground">What-If Mistake Impact: </strong>
+              Excluding {counterfactual.removedIds.length} trades tagged{" "}
               <span className="font-mono text-xs text-down">
                 {counterfactual.tags.join(" / ")}
               </span>{" "}
-              moves Net P&L from{" "}
-              <span className="font-mono font-semibold tnum">
-                {fmtCurrency(scoped.stats.netPnl, currency, { signed: true })}
-              </span>{" "}
-              to{" "}
+              shifts historical Net P&amp;L by{" "}
               <span className="font-mono font-semibold text-up tnum">
-                {fmtCurrency(counterfactual.cfNet, currency, { signed: true })}
-              </span>{" "}
-              <span className="font-mono text-xs text-up tnum">
-                ({fmtCurrency(counterfactual.delta, currency, { signed: true })})
+                {fmtCurrency(counterfactual.delta, currency, { signed: true })}
               </span>
               .
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
+            </span>
+          ) : (
+            <span className="text-foreground">
+              All closed trades reviewed — import new fills or inspect your Habit Report.
+            </span>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {counterfactual && counterfactual.delta > 0 ? (
             <button
               type="button"
               onClick={() =>
@@ -311,23 +289,29 @@ export function DashboardView({
                   tradeIds: counterfactual.removedIds,
                 })
               }
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-primary/60 bg-background px-2.5 py-1 font-mono text-xs text-primary hover:bg-accent"
+              className="inline-flex cursor-pointer items-center gap-1 rounded border border-primary/50 bg-background px-2.5 py-1 font-mono text-[11px] text-primary hover:bg-accent"
             >
-              <FileCheck2 className="h-3.5 w-3.5" />
+              <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
               Inspect {counterfactual.removedIds.length} Trades
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate("report")}
-              className="cursor-pointer rounded bg-primary px-2.5 py-1 font-mono text-xs font-medium text-primary-foreground hover:opacity-90"
-            >
-              Open Simulator →
-            </button>
-          </div>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => onNavigate(unjournaledCount > 0 ? "journal" : "report")}
+            className="cursor-pointer rounded bg-primary px-3 py-1 font-mono text-[11px] font-medium text-primary-foreground hover:opacity-90"
+          >
+            {unjournaledCount > 0 ? `Review ${unjournaledCount} Trades →` : "Open Habit Report →"}
+          </button>
         </div>
-      ) : null}
+      </div>
 
-      {/* KPI Strip */}
+      <LearnCallout
+        show={learnMode}
+        title="How to read your Dashboard"
+        body="Profit Factor (gross wins ÷ gross losses) above 1.5 indicates positive historical reward relative to loss. Toggle the dashed What-If overlay on the equity curve to compare realized P&L against results excluding your top tagged mistakes."
+      />
+
+      {/* KPI Strip — First Viewport Priority (UX-01) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="rounded border border-border bg-card p-3.5">
           <div className="text-xs text-muted-foreground">Realized Net P&L</div>
@@ -587,6 +571,20 @@ export function DashboardView({
           showUnderwater={true}
         />
       </div>
+
+      {/* Secondary Daily Tools — Below Primary Answer (UX-01 & UX-06) */}
+      <PreMarketCheckInCard
+        plan={sessionPlan}
+        currency={currency}
+        onChange={onSessionPlanChange}
+        onOpenSizer={onOpenSizer}
+      />
+
+      <WatchlistRegimeCard
+        compact={true}
+        onOpenWatchlist={() => onNavigate("portfolio", "watchlist")}
+        onOpenRebalancer={() => onNavigate("portfolio", "rebalance")}
+      />
 
       {/* Session / Time-of-Day & Day-of-Week P&L Charts */}
       <SessionPnlChart

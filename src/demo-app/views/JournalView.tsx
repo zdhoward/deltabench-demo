@@ -5,6 +5,8 @@ import {
   BookMarked,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ClipboardCheck,
   Plus,
   Search,
@@ -14,16 +16,28 @@ import { fmtCurrency } from "../format-money.js";
 import { ALL_TAGS, tagFamily } from "../../taxonomy/tags.js";
 import { LearnCallout } from "../components/LearnCallout.js";
 import {
-  defaultSetupsForPersona,
   PlaybookPanel,
   type PlaybookSetup,
 } from "../components/PlaybookPanel.js";
 import type {
   ComputedPersonaState,
+  JournalDraft,
   NavTab,
+  PortfolioSubTab,
   RawJournalEntry,
   ReceiptsSelection,
 } from "../types.js";
+
+const COMMON_TAGS = [
+  "followed-plan",
+  "patience",
+  "cut-loss-fast",
+  "chased-entry",
+  "early-exit",
+  "revenge-trade",
+  "fomo",
+  "broke-rules",
+] as const;
 
 const DISCIPLINE_PILLS = [
   "followed-plan",
@@ -56,12 +70,19 @@ const EMOTION_PILLS = [
 ] as const;
 
 const STARTER_PROMPTS = [
-  "Setup matched my checklist and risk was sized before entry.",
-  "Entered early out of FOMO before waiting for confirmation.",
-  "Cut cleanly at my planned invalidation — no hesitation.",
-  "Re-entered too quickly after a loss instead of stepping back.",
-  "Took profit early out of fear instead of letting the target play out.",
+  "Setup matched checklist and risk was sized before entry.",
+  "Entered early before waiting for confirmation.",
+  "Cut cleanly at planned invalidation.",
+  "Re-entered too soon after a prior loss.",
 ] as const;
+
+const EMPTY_DRAFT: JournalDraft = {
+  processVerdict: null,
+  pickedTags: [],
+  pickedSetupName: "",
+  conviction: null,
+  body: "",
+};
 
 function fmtHold(seconds: number): string {
   if (seconds < 60) return `${Math.round(seconds)}s`;
@@ -73,15 +94,25 @@ function fmtHold(seconds: number): string {
 export function JournalView({
   persona,
   learnMode,
+  draftsByKey,
+  onDraftChange,
+  onClearDraft,
+  setups,
+  onAddSetup,
   onAddNote,
   onInspectReceipts,
   onNavigate,
 }: {
   persona: ComputedPersonaState;
   learnMode: boolean;
+  draftsByKey: Record<string, JournalDraft>;
+  onDraftChange: (key: string, draft: JournalDraft) => void;
+  onClearDraft: (key: string) => void;
+  setups: PlaybookSetup[];
+  onAddSetup: (setup: PlaybookSetup) => void;
   onAddNote: (entry: RawJournalEntry) => void;
   onInspectReceipts: (sel: ReceiptsSelection) => void;
-  onNavigate: (tab: NavTab) => void;
+  onNavigate: (tab: NavTab, sub?: PortfolioSubTab) => void;
 }) {
   const currency = persona.meta.account.currency;
 
@@ -113,6 +144,8 @@ export function JournalView({
 
   const [queueSort, setQueueSort] = useState<"impact" | "newest">("impact");
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
+  const [showAllTags, setShowAllTags] = useState(false);
+  const [showOptionalDetails, setShowOptionalDetails] = useState(false);
 
   const unjournaledTrades = useMemo(() => {
     const list = persona.trades.filter((t) => !journaledTradeIds.has(t.id));
@@ -128,10 +161,14 @@ export function JournalView({
     unjournaledTrades.length > 0 ? "queue" : "timeline",
   );
   const [selectedTradeId, setSelectedTradeId] = useState<string | null>(null);
-  const [setups, setSetups] = useState<PlaybookSetup[]>(() =>
-    defaultSetupsForPersona(persona.meta.id),
-  );
-  const [pickedSetupName, setPickedSetupName] = useState<string>("");
+  const [savedToast, setSavedToast] = useState<string | null>(null);
+
+  // Timeline filters + standalone note
+  const [search, setSearch] = useState("");
+  const [selectedTag, setSelectedTag] = useState<string>("all");
+  const [quickBody, setQuickBody] = useState("");
+  const [quickTags, setQuickTags] = useState<string[]>([]);
+  const [quickConviction, setQuickConviction] = useState<number | null>(null);
 
   const activeQueueTrade = useMemo(() => {
     if (unjournaledTrades.length === 0) return null;
@@ -143,65 +180,51 @@ export function JournalView({
     return notSkipped ?? unjournaledTrades[0] ?? null;
   }, [unjournaledTrades, selectedTradeId, skippedIds]);
 
-  // 3-Tap Debrief composer state
-  const [processVerdict, setProcessVerdict] = useState<
-    "followed" | "mixed" | "broke"
-  >("followed");
-  const [pickedTags, setPickedTags] = useState<string[]>(["followed-plan"]);
-  const [conviction, setConviction] = useState(7);
-  const [body, setBody] = useState("");
-  const [savedToast, setSavedToast] = useState<string | null>(null);
+  // Per-trade isolated draft (UX-05)
+  const draftKey = activeQueueTrade
+    ? `${persona.meta.id}:${activeQueueTrade.id}`
+    : "";
+  const draft: JournalDraft =
+    (draftKey ? draftsByKey[draftKey] : undefined) ?? EMPTY_DRAFT;
 
-  // Timeline filters + standalone note
-  const [search, setSearch] = useState("");
-  const [selectedTag, setSelectedTag] = useState<string>("all");
-  const [quickBody, setQuickBody] = useState("");
-  const [quickTags, setQuickTags] = useState<string[]>(["followed-plan"]);
-  const [quickConviction, setQuickConviction] = useState(7);
-
-  const completionPct =
-    persona.trades.length > 0
-      ? Math.round((journaledTradeIds.size / persona.trades.length) * 100)
-      : 100;
-
-  function applyProcessPreset(verdict: "followed" | "mixed" | "broke") {
-    setProcessVerdict(verdict);
-    if (verdict === "followed") {
-      setPickedTags(["followed-plan", "good-process"]);
-      setConviction(8);
-    } else if (verdict === "mixed") {
-      setPickedTags(["early-exit", "hesitant"]);
-      setConviction(5);
-    } else {
-      setPickedTags(["broke-rules"]);
-      setConviction(3);
-    }
+  function patchDraft(patch: Partial<JournalDraft>) {
+    if (!draftKey) return;
+    onDraftChange(draftKey, { ...draft, ...patch });
   }
 
   function togglePickTag(tag: string) {
-    setPickedTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
-    );
+    const next = draft.pickedTags.includes(tag)
+      ? draft.pickedTags.filter((t) => t !== tag)
+      : [...draft.pickedTags, tag];
+    patchDraft({ pickedTags: next });
   }
+
+  const canSaveDebrief =
+    draft.processVerdict !== null ||
+    draft.pickedTags.length > 0 ||
+    draft.body.trim().length > 0;
 
   function handleSaveDebrief(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeQueueTrade) return;
-    const validTags = pickedTags.filter((t) =>
+    if (!activeQueueTrade || !canSaveDebrief) return;
+
+    const validTags = draft.pickedTags.filter((t) =>
       (ALL_TAGS as readonly string[]).includes(t),
     );
-    const setupPrefix = pickedSetupName ? `[Setup: ${pickedSetupName}] ` : "";
-    const finalBody =
-      `${setupPrefix}${
-        body.trim() ||
-        `${
-          processVerdict === "followed"
-            ? "Followed trading plan."
-            : processVerdict === "mixed"
-              ? "Partial execution — deviated on management."
-              : "Broke trading rules on this entry."
-        } Tagged: ${validTags.join(", ") || "none"}.`
-      }`;
+    const verdictPrefix =
+      draft.processVerdict === "followed"
+        ? "[Process: Followed Plan]"
+        : draft.processVerdict === "mixed"
+          ? "[Process: Mixed]"
+          : draft.processVerdict === "broke"
+            ? "[Process: Broke Rules]"
+            : "";
+    const setupPrefix = draft.pickedSetupName
+      ? `[Setup: ${draft.pickedSetupName}]`
+      : "";
+    const prefixes = [verdictPrefix, setupPrefix].filter(Boolean).join(" ");
+    const finalBody = [prefixes, draft.body.trim()].filter(Boolean).join(" ") ||
+      `Tagged: ${validTags.join(", ")}`;
 
     const currentIdx = unjournaledTrades.findIndex(
       (t) => t.id === activeQueueTrade.id,
@@ -220,22 +243,18 @@ export function JournalView({
       tradeId: activeQueueTrade.id,
       body: finalBody,
       tags: validTags,
-      conviction,
+      conviction: draft.conviction,
       phase: "post-trade",
     });
 
+    onClearDraft(draftKey);
     setSavedToast(
       `Saved debrief for ${activeQueueTrade.instrument} (${fmtCurrency(
         activeQueueTrade.netPnl,
         currency,
         { signed: true },
-      )}) — Habit Report & Discipline Rank updated live.`,
+      )}) — Habit Report updated.`,
     );
-    setBody("");
-    setPickedSetupName("");
-    setProcessVerdict("followed");
-    setPickedTags(["followed-plan"]);
-    setConviction(7);
     setSelectedTradeId(
       nextCandidate && nextCandidate.id !== activeQueueTrade.id
         ? nextCandidate.id
@@ -279,6 +298,8 @@ export function JournalView({
       phase: "review",
     });
     setQuickBody("");
+    setQuickTags([]);
+    setQuickConviction(null);
   }
 
   const availableTags = useMemo(() => {
@@ -304,6 +325,11 @@ export function JournalView({
     });
   }, [persona.journal, search, selectedTag]);
 
+  const completionPct =
+    persona.trades.length > 0
+      ? Math.round((journaledTradeIds.size / persona.trades.length) * 100)
+      : 100;
+
   const activeRevenge = activeQueueTrade
     ? revengeByTrade.get(activeQueueTrade.id)
     : undefined;
@@ -315,30 +341,32 @@ export function JournalView({
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             Journal &amp; Trade Debrief
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Review unjournaled trades after import in 3 taps. Every tag flows
-            straight into your Habit Report and Discipline Score.
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {journaledTradeIds.size} of {persona.trades.length} closed trades reviewed (
+            {completionPct}%) · Tags feed directly into your Habit Report.
           </p>
         </div>
 
         {/* Mode Switcher */}
-        <div className="flex items-center gap-1.5 rounded border border-border bg-card p-1">
+        <div className="flex items-center gap-1 rounded border border-border bg-card p-1" role="tablist" aria-label="Journal views">
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "queue"}
             onClick={() => setMode("queue")}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-3 py-1.5 font-mono text-xs transition-colors ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-3 py-1 font-mono text-xs transition-colors ${
               mode === "queue"
                 ? "bg-primary text-primary-foreground font-medium"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <ClipboardCheck className="h-3.5 w-3.5" />
+            <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
             Needs Review
             <span
-              className={`rounded-full px-1.5 py-0.2 text-[10px] tnum ${
+              className={`rounded-full px-1.5 text-[10px] tnum ${
                 mode === "queue"
                   ? "bg-primary-foreground/20 text-primary-foreground"
                   : unjournaledTrades.length > 0
@@ -351,79 +379,49 @@ export function JournalView({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "timeline"}
             onClick={() => setMode("timeline")}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-3 py-1.5 font-mono text-xs transition-colors ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-3 py-1 font-mono text-xs transition-colors ${
               mode === "timeline"
                 ? "bg-primary text-primary-foreground font-medium"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <BookOpen className="h-3.5 w-3.5" />
-            Journal Timeline ({persona.journal.length})
+            <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+            Timeline ({persona.journal.length})
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "playbook"}
             onClick={() => setMode("playbook")}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-3 py-1.5 font-mono text-xs transition-colors ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-3 py-1 font-mono text-xs transition-colors ${
               mode === "playbook"
                 ? "bg-primary text-primary-foreground font-medium"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <BookMarked className="h-3.5 w-3.5" />
+            <BookMarked className="h-3.5 w-3.5" aria-hidden="true" />
             My Playbook ({setups.length})
           </button>
         </div>
       </div>
 
-      {/* Journal Completion Progress Bar */}
-      <div className="rounded border border-border bg-card px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-foreground">
-              Debrief Coverage
-            </span>
-            <span className="font-mono text-muted-foreground tnum">
-              {journaledTradeIds.size} of {persona.trades.length} closed trades
-              reviewed ({completionPct}%)
-            </span>
-          </div>
-          {unjournaledTrades.length > 0 ? (
-            <span className="font-mono text-[11px] text-warning">
-              {unjournaledTrades.length} unjournaled trade
-              {unjournaledTrades.length === 1 ? "" : "s"} waiting in queue
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-up">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              All trades debriefed
-            </span>
-          )}
-        </div>
-        <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-raised">
-          <div
-            className={`h-full transition-all ${
-              completionPct >= 80
-                ? "bg-up"
-                : completionPct >= 45
-                  ? "bg-primary"
-                  : "bg-warning"
-            }`}
-            style={{ width: `${completionPct}%` }}
-          />
-        </div>
-      </div>
-
       <LearnCallout
         show={learnMode}
-        title="How pros journal without burning out"
-        body="Don't write essays during market hours. Import your fills at the end of the session, then work through the Needs Review queue sorted by Largest Impact: tap whether you followed your plan, pick 1–2 honest tags, and jot one sentence. Within 20 trades, the Habit Report shows you exactly which habits cost the most money."
+        title="How to debrief trades without burning out"
+        body="Import fills after the session, sort Needs Review by Largest $, and log an explicit process verdict plus any honest tags. Over time, historical associations across tagged trades surface in your Habit Report — with explicit low-sample caveats when counts are small."
       />
 
       {savedToast ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-up/40 bg-up/10 px-3.5 py-2 text-xs">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-2 rounded border border-up/40 bg-up/10 px-3.5 py-2 text-xs"
+        >
           <span className="flex items-center gap-1.5 text-foreground">
-            <CheckCircle2 className="h-4 w-4 text-up" />
+            <CheckCircle2 className="h-4 w-4 text-up" aria-hidden="true" />
             {savedToast}
           </span>
           <button
@@ -441,20 +439,18 @@ export function JournalView({
           persona={persona}
           setups={setups}
           learnMode={learnMode}
-          onAddSetup={(s) => setSetups((prev) => [...prev, s])}
+          onAddSetup={onAddSetup}
           onInspectReceipts={onInspectReceipts}
         />
       ) : mode === "queue" ? (
         unjournaledTrades.length === 0 || !activeQueueTrade ? (
           <div className="rounded border border-up/30 bg-card p-8 text-center">
             <CheckCircle2 className="mx-auto h-8 w-8 text-up" />
-            <h2 className="mt-2 text-lg font-semibold">
-              Review Queue Complete
-            </h2>
+            <h2 className="mt-2 text-lg font-semibold">Review Queue Complete</h2>
             <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-              Every closed trade in {persona.meta.account.name} has a structured
-              debrief linked to it. Import new broker fills or explore your
-              Habit Report to see what your tags reveal.
+              Every closed trade in {persona.meta.account.name} has a linked
+              debrief. Import new fills or open the Habit Report to inspect
+              patterns.
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <button
@@ -469,12 +465,12 @@ export function JournalView({
                 onClick={() => setMode("timeline")}
                 className="cursor-pointer rounded border border-border bg-surface-raised px-4 py-1.5 text-xs text-foreground hover:border-primary"
               >
-                Browse Journal Timeline
+                Browse Timeline
               </button>
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[310px_1fr]">
             {/* Left Unjournaled Queue Rail */}
             <div className="flex flex-col rounded border border-border bg-card">
               <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
@@ -484,6 +480,7 @@ export function JournalView({
                 <div className="flex gap-1">
                   <button
                     type="button"
+                    aria-pressed={queueSort === "impact"}
                     onClick={() => setQueueSort("impact")}
                     className={`cursor-pointer rounded px-2 py-0.5 font-mono text-[10px] ${
                       queueSort === "impact"
@@ -495,6 +492,7 @@ export function JournalView({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={queueSort === "newest"}
                     onClick={() => setQueueSort("newest")}
                     className={`cursor-pointer rounded px-2 py-0.5 font-mono text-[10px] ${
                       queueSort === "newest"
@@ -507,26 +505,35 @@ export function JournalView({
                 </div>
               </div>
 
-              <div className="max-h-[560px] divide-y divide-border overflow-y-auto">
+              <div className="max-h-[520px] divide-y divide-border overflow-y-auto">
                 {unjournaledTrades.map((t) => {
                   const selected = t.id === activeQueueTrade.id;
                   const rev = revengeByTrade.get(t.id);
                   const esc = escalationByTrade.get(t.id);
                   const localDate = persona.tradeLocalDates.get(t.id) ?? "";
+                  const hasDraft = Boolean(
+                    draftsByKey[`${persona.meta.id}:${t.id}`],
+                  );
                   return (
                     <button
                       key={t.id}
                       type="button"
+                      aria-current={selected ? "true" : undefined}
                       onClick={() => setSelectedTradeId(t.id)}
                       className={`w-full cursor-pointer px-3.5 py-2.5 text-left transition-colors ${
                         selected
-                          ? "bg-primary/10 border-l-2 border-l-primary"
+                          ? "border-l-2 border-l-primary bg-primary/10"
                           : "hover:bg-accent/60"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 font-mono text-xs">
-                        <span className="font-semibold text-foreground">
+                        <span className="flex items-center gap-1.5 font-semibold text-foreground">
                           {t.instrument}
+                          {hasDraft ? (
+                            <span className="rounded bg-primary/20 px-1 text-[9px] text-primary">
+                              draft
+                            </span>
+                          ) : null}
                         </span>
                         <span
                           className={`font-semibold tnum ${
@@ -539,7 +546,9 @@ export function JournalView({
                       <div className="mt-1 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] text-muted-foreground">
                         <span>
                           {localDate} · {t.direction.toUpperCase()} {t.qty} ·{" "}
-                          {fmtHold((t.exitTs.getTime() - t.entryTs.getTime()) / 1000)}
+                          {fmtHold(
+                            (t.exitTs.getTime() - t.entryTs.getTime()) / 1000,
+                          )}
                         </span>
                         <div className="flex gap-1">
                           {rev ? (
@@ -560,13 +569,13 @@ export function JournalView({
               </div>
             </div>
 
-            {/* Right 3-Tap Guided Debrief Composer */}
+            {/* Right Neutral-Start Guided Debrief Composer (UX-04, UX-05, UX-10) */}
             <form
               onSubmit={handleSaveDebrief}
-              className="space-y-4 rounded border border-border bg-card p-5"
+              className="space-y-4 rounded border border-border bg-card p-4 sm:p-5"
             >
-              {/* Selected Trade Receipt Header */}
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3.5">
+              {/* Trade Receipt Header */}
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-base font-semibold text-primary">
@@ -616,60 +625,67 @@ export function JournalView({
                 </div>
               </div>
 
-              {/* Mechanical Context Flags */}
               {activeRevenge || activeEscalation ? (
                 <div className="flex flex-wrap items-center gap-2 rounded border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
                   <span className="font-medium text-foreground">
-                    Mechanical context noticed:
+                    Mechanical context:
                   </span>
                   {activeRevenge ? (
                     <span className="font-mono text-[11px] text-warning">
-                      Entered {activeRevenge.minutesAfterLoss.toFixed(1)} min
-                      after a prior loss
+                      Entered {activeRevenge.minutesAfterLoss.toFixed(1)}m after a loss
                     </span>
                   ) : null}
                   {activeEscalation ? (
                     <span className="font-mono text-[11px] text-warning">
-                      Size was {activeEscalation.ratioToMedian.toFixed(1)}× your
-                      rolling median
+                      Size {activeEscalation.ratioToMedian.toFixed(1)}× rolling median
                     </span>
                   ) : null}
                 </div>
               ) : null}
 
-              {/* Step 1: Process Check */}
+              {/* Step 1: Neutral Process Check (never pre-selected — UX-04) */}
               <div className="space-y-1.5">
-                <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Step 1 · Did you follow your trading plan?
+                <div className="flex items-center justify-between font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <span>Step 1 · Did you follow your trading plan?</span>
+                  {draft.processVerdict === null ? (
+                    <span className="text-[10px] font-normal text-warning">
+                      Choose one to record
+                    </span>
+                  ) : null}
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {[
                     {
                       id: "followed" as const,
                       label: "Followed Plan",
-                      hint: "Good process regardless of P&L",
+                      hint: "Disciplined process",
                       tone: "border-up bg-up/15 text-up",
                     },
                     {
                       id: "mixed" as const,
                       label: "Mixed / Partial",
-                      hint: "Good setup, shaky execution",
+                      hint: "Deviated on execution",
                       tone: "border-warning bg-warning/15 text-warning",
                     },
                     {
                       id: "broke" as const,
                       label: "Broke Rules",
-                      hint: "Impulsive or unscheduled entry",
+                      hint: "Unplanned / impulsive",
                       tone: "border-down bg-down/15 text-down",
                     },
                   ].map((opt) => {
-                    const active = processVerdict === opt.id;
+                    const active = draft.processVerdict === opt.id;
                     return (
                       <button
                         key={opt.id}
                         type="button"
-                        onClick={() => applyProcessPreset(opt.id)}
+                        aria-pressed={active}
+                        onClick={() =>
+                          patchDraft({
+                            processVerdict: active ? null : opt.id,
+                          })
+                        }
                         className={`cursor-pointer rounded border px-3 py-2 text-left transition-colors ${
                           active
                             ? opt.tone
@@ -686,26 +702,45 @@ export function JournalView({
                 </div>
               </div>
 
-              {/* Step 2: Color-coded Tag Pills */}
+              {/* Step 2: Compact Common Tags + Progressive Disclosure for All Tags (UX-10) */}
               <div className="space-y-2">
-                <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Step 2 · Tag habits, mistakes &amp; state of mind
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Step 2 · Tag habits or mistakes (optional)
+                  </span>
+                  <button
+                    type="button"
+                    aria-expanded={showAllTags}
+                    onClick={() => setShowAllTags((v) => !v)}
+                    className="inline-flex cursor-pointer items-center gap-0.5 font-mono text-[10px] text-primary hover:underline"
+                  >
+                    {showAllTags ? "Fewer tags" : "All 21 tags"}
+                    {showAllTags ? (
+                      <ChevronDown className="h-3 w-3" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3" />
+                    )}
+                  </button>
                 </div>
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="w-16 font-mono text-[10px] uppercase text-up">
-                      Discipline
-                    </span>
-                    {DISCIPLINE_PILLS.map((tag) => {
-                      const active = pickedTags.includes(tag);
+
+                {!showAllTags ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {COMMON_TAGS.map((tag) => {
+                      const active = draft.pickedTags.includes(tag);
+                      const fam = tagFamily(tag);
                       return (
                         <button
                           key={tag}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => togglePickTag(tag)}
                           className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
                             active
-                              ? "border-up bg-up/20 text-up font-medium"
+                              ? fam === "mistake"
+                                ? "border-down bg-down/20 text-down font-medium"
+                                : fam === "discipline"
+                                  ? "border-up bg-up/20 text-up font-medium"
+                                  : "border-primary bg-primary/20 text-primary font-medium"
                               : "border-border bg-surface-raised text-muted-foreground hover:text-foreground"
                           }`}
                         >
@@ -714,135 +749,164 @@ export function JournalView({
                       );
                     })}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="w-16 font-mono text-[10px] uppercase text-down">
-                      Mistakes
-                    </span>
-                    {MISTAKE_PILLS.map((tag) => {
-                      const active = pickedTags.includes(tag);
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() => togglePickTag(tag)}
-                          className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
-                            active
-                              ? "border-down bg-down/20 text-down font-medium"
-                              : "border-border bg-surface-raised text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          {tag}
-                        </button>
-                      );
-                    })}
+                ) : (
+                  <div className="space-y-1.5">
+                    {[
+                      { label: "Discipline", color: "text-up", pills: DISCIPLINE_PILLS, activeTone: "border-up bg-up/20 text-up" },
+                      { label: "Mistakes", color: "text-down", pills: MISTAKE_PILLS, activeTone: "border-down bg-down/20 text-down" },
+                      { label: "Emotion", color: "text-primary", pills: EMOTION_PILLS, activeTone: "border-primary bg-primary/20 text-primary" },
+                    ].map((grp) => (
+                      <div key={grp.label} className="flex flex-wrap items-center gap-1.5">
+                        <span className={`w-16 font-mono text-[10px] uppercase ${grp.color}`}>
+                          {grp.label}
+                        </span>
+                        {grp.pills.map((tag) => {
+                          const active = draft.pickedTags.includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => togglePickTag(tag)}
+                              className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
+                                active
+                                  ? `${grp.activeTone} font-medium`
+                                  : "border-border bg-surface-raised text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {tag}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="w-16 font-mono text-[10px] uppercase text-primary">
-                      Emotion
-                    </span>
-                    {EMOTION_PILLS.map((tag) => {
-                      const active = pickedTags.includes(tag);
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() => togglePickTag(tag)}
-                          className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
-                            active
-                              ? "border-primary bg-primary/20 text-primary font-medium"
-                              : "border-border bg-surface-raised text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          {tag}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="w-16 font-mono text-[10px] uppercase text-muted-foreground">
-                      Setup
-                    </span>
-                    {setups.map((s) => {
-                      const active = pickedSetupName === s.name;
-                      return (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() =>
-                            setPickedSetupName(active ? "" : s.name)
-                          }
-                          className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
-                            active
-                              ? "border-primary bg-primary/20 text-primary font-medium"
-                              : "border-border bg-surface-raised text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          {s.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                )}
               </div>
 
-              {/* Step 3: Conviction + Quick Starter Prompts + Note */}
+              {/* Step 3: Short Note + Collapsible Conviction & Setup (UX-04 & UX-10) */}
               <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center justify-between">
                   <label
                     htmlFor="debrief-body"
                     className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
-                    Step 3 · Capture one clear takeaway
+                    Step 3 · One-line takeaway (optional)
                   </label>
-                  <label
-                    htmlFor="debrief-conviction"
-                    className="flex items-center gap-2 font-mono text-xs text-muted-foreground"
+                  <button
+                    type="button"
+                    aria-expanded={showOptionalDetails}
+                    onClick={() => setShowOptionalDetails((v) => !v)}
+                    className="inline-flex cursor-pointer items-center gap-0.5 font-mono text-[10px] text-primary hover:underline"
                   >
-                    <span>Pre-trade conviction:</span>
-                    <input
-                      id="debrief-conviction"
-                      type="range"
-                      min={1}
-                      max={10}
-                      value={conviction}
-                      onChange={(e) => setConviction(Number(e.target.value))}
-                      className="w-24 accent-primary"
-                    />
-                    <span className="w-9 text-right font-semibold text-foreground tnum">
-                      {conviction}/10
-                    </span>
-                  </label>
-                </div>
-
-                {/* One-click starter chips */}
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
-                    <Sparkles className="h-3 w-3 text-primary" />
-                    Quick fill:
-                  </span>
-                  {STARTER_PROMPTS.map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() =>
-                        setBody((prev) => (prev ? `${prev} ${p}` : p))
-                      }
-                      className="cursor-pointer rounded border border-border bg-surface-raised px-2 py-0.5 text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
-                    >
-                      {p.slice(0, 38)}…
-                    </button>
-                  ))}
+                    {showOptionalDetails
+                      ? "Hide setup & conviction"
+                      : `Setup & conviction${draft.conviction !== null ? ` (${draft.conviction}/10)` : ""}${draft.pickedSetupName ? ` · ${draft.pickedSetupName}` : ""}`}
+                    {showOptionalDetails ? (
+                      <ChevronDown className="h-3 w-3" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3" />
+                    )}
+                  </button>
                 </div>
 
                 <textarea
                   id="debrief-body"
                   name="debrief-body"
-                  rows={3}
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  placeholder="What did you see before entering, and what would you repeat or change next time? (Optional — tags alone still save)"
+                  rows={2}
+                  value={draft.body}
+                  onChange={(e) => patchDraft({ body: e.target.value })}
+                  placeholder="What did you see before entering, and what would you repeat or change?"
                   className="w-full rounded border border-input bg-background px-3 py-2 text-sm"
                 />
+
+                {showOptionalDetails ? (
+                  <div className="space-y-2.5 rounded border border-border bg-surface-raised p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        Pre-trade conviction (optional):
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          aria-pressed={draft.conviction === null}
+                          onClick={() => patchDraft({ conviction: null })}
+                          className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[10px] ${
+                            draft.conviction === null
+                              ? "border-primary bg-primary/15 text-primary"
+                              : "border-border bg-card text-muted-foreground"
+                          }`}
+                        >
+                          Not recorded
+                        </button>
+                        {[2, 4, 6, 8, 10].map((v) => (
+                          <button
+                            key={v}
+                            type="button"
+                            aria-pressed={draft.conviction === v}
+                            onClick={() => patchDraft({ conviction: v })}
+                            className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[10px] tnum ${
+                              draft.conviction === v
+                                ? "border-primary bg-primary/15 text-primary font-semibold"
+                                : "border-border bg-card text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {v}/10
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                        Playbook setup:
+                      </span>
+                      {setups.map((s) => {
+                        const active = draft.pickedSetupName === s.name;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() =>
+                              patchDraft({
+                                pickedSetupName: active ? "" : s.name,
+                              })
+                            }
+                            className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
+                              active
+                                ? "border-primary bg-primary/20 text-primary font-medium"
+                                : "border-border bg-card text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {s.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
+                        <Sparkles className="h-3 w-3 text-primary" aria-hidden="true" />
+                        Quick prompts:
+                      </span>
+                      {STARTER_PROMPTS.map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() =>
+                            patchDraft({
+                              body: draft.body ? `${draft.body} ${p}` : p,
+                            })
+                          }
+                          className="cursor-pointer rounded border border-border bg-card px-2 py-0.5 text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
+                        >
+                          {p.slice(0, 34)}…
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
@@ -855,10 +919,11 @@ export function JournalView({
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
+                  disabled={!canSaveDebrief}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   Save &amp; Next Trade
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
             </form>
@@ -867,14 +932,13 @@ export function JournalView({
       ) : (
         /* Journal Timeline Mode */
         <div className="space-y-4">
-          {/* Quick Session Note Composer */}
           <form
             onSubmit={handleQuickSubmit}
             className="space-y-2.5 rounded border border-border bg-card p-4"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold">
-                <Plus className="h-4 w-4 text-primary" />
+                <Plus className="h-4 w-4 text-primary" aria-hidden="true" />
                 Quick Session Note
               </div>
               <span className="font-mono text-[11px] text-muted-foreground">
@@ -897,7 +961,6 @@ export function JournalView({
               <div className="flex flex-wrap gap-1.5">
                 {[
                   "followed-plan",
-                  "good-process",
                   "patience",
                   "revenge-trade",
                   "fomo",
@@ -908,6 +971,7 @@ export function JournalView({
                     <button
                       key={tag}
                       type="button"
+                      aria-pressed={active}
                       onClick={() =>
                         setQuickTags((prev) =>
                           prev.includes(tag)
@@ -937,10 +1001,13 @@ export function JournalView({
                     type="number"
                     min={1}
                     max={10}
-                    value={quickConviction}
+                    placeholder="—"
+                    value={quickConviction ?? ""}
                     onChange={(e) =>
                       setQuickConviction(
-                        Math.min(10, Math.max(1, Number(e.target.value) || 5)),
+                        e.target.value === ""
+                          ? null
+                          : Math.min(10, Math.max(1, Number(e.target.value) || 5)),
                       )
                     }
                     className="w-12 rounded border border-input bg-background px-1.5 py-0.5 text-center font-mono text-xs text-foreground"
@@ -977,6 +1044,7 @@ export function JournalView({
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
+                aria-pressed={selectedTag === "all"}
                 onClick={() => setSelectedTag("all")}
                 className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
                   selectedTag === "all"
@@ -993,6 +1061,7 @@ export function JournalView({
                   <button
                     key={tag}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setSelectedTag(active ? "all" : tag)}
                     className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[11px] ${
                       active
@@ -1009,7 +1078,6 @@ export function JournalView({
             </div>
           </div>
 
-          {/* Timeline Entries */}
           <div className="space-y-2.5">
             {filteredTimeline.map((entry) => {
               const linkedTrade = entry.tradeId
@@ -1022,15 +1090,17 @@ export function JournalView({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 font-mono text-xs">
-                      <BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
+                      <BookOpen className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                       <span className="font-semibold text-foreground">
                         {entry.localDate}
                       </span>
                       <span className="text-muted-foreground">·</span>
                       <span className="text-primary">{entry.instrument}</span>
-                      <span className="rounded bg-surface-raised px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                        conviction {entry.conviction}/10
-                      </span>
+                      {entry.conviction !== null ? (
+                        <span className="rounded bg-surface-raised px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          conviction {entry.conviction}/10
+                        </span>
+                      ) : null}
                       {entry.phase ? (
                         <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
                           {entry.phase}

@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Layers,
   Plus,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   Target,
@@ -19,7 +20,7 @@ import {
 } from "../investor-tools.js";
 import { LearnCallout } from "./LearnCallout.js";
 
-const INITIAL_ALTS: AlternativeAssetItem[] = [
+export const INITIAL_ALT_ASSETS: AlternativeAssetItem[] = [
   {
     id: "alt-btc",
     name: "Bitcoin & ETH (Cold Storage)",
@@ -88,14 +89,21 @@ const SAMPLE_EVENT_HISTORY: EventContractRecord[] = [
 export function AlternativesNetWorthCard({
   coreLiquidEquity,
   currency,
+  items,
+  onItemsChange,
   learnMode,
 }: {
   coreLiquidEquity: number;
   currency: string;
+  items: AlternativeAssetItem[];
+  onItemsChange: (next: AlternativeAssetItem[]) => void;
   learnMode: boolean;
 }) {
-  const [items, setItems] = useState<AlternativeAssetItem[]>(INITIAL_ALTS);
   const [includeIlliquid, setIncludeIlliquid] = useState<boolean>(true);
+  const [showAddForm, setShowAddForm] = useState<boolean>(false);
+  const [removedAsset, setRemovedAsset] = useState<AlternativeAssetItem | null>(
+    null,
+  );
   const [focusLiquidity, setFocusLiquidity] = useState(true);
   const [focusCollectibles, setFocusCollectibles] = useState(true);
   const [focusCalibration, setFocusCalibration] = useState(true);
@@ -178,8 +186,8 @@ export function AlternativesNetWorthCard({
   function handleAddAsset(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
-    setItems((prev) => [
-      ...prev,
+    onItemsChange([
+      ...items,
       {
         id: `alt-${Date.now()}`,
         name: name.trim(),
@@ -193,6 +201,18 @@ export function AlternativesNetWorthCard({
     ]);
     setName("");
     setVenue("");
+    setShowAddForm(false);
+  }
+
+  function handleRemoveAsset(target: AlternativeAssetItem) {
+    setRemovedAsset(target);
+    onItemsChange(items.filter((x) => x.id !== target.id));
+  }
+
+  function handleUndoRemove() {
+    if (!removedAsset) return;
+    onItemsChange([...items, removedAsset]);
+    setRemovedAsset(null);
   }
 
   return (
@@ -373,9 +393,7 @@ export function AlternativesNetWorthCard({
                     <td className="py-2 text-right">
                       <button
                         type="button"
-                        onClick={() =>
-                          setItems((prev) => prev.filter((x) => x.id !== item.id))
-                        }
+                        onClick={() => handleRemoveAsset(item)}
                         aria-label={`Remove ${item.name}`}
                         className="cursor-pointer rounded p-1 text-muted-foreground hover:text-down"
                       >
@@ -389,7 +407,39 @@ export function AlternativesNetWorthCard({
           </table>
         </div>
 
-        {/* Add Custom Crypto / Collectible / Digital Asset */}
+        {/* Undo Removal Banner (UX-13) */}
+        {removedAsset ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-wrap items-center justify-between gap-2 rounded border border-warning/40 bg-warning/10 px-3 py-2 text-xs"
+          >
+            <span>Removed &ldquo;{removedAsset.name}&rdquo; from session ledger.</span>
+            <button
+              type="button"
+              onClick={handleUndoRemove}
+              className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-card px-2.5 py-0.5 font-mono text-[11px] text-primary hover:border-primary"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Undo
+            </button>
+          </div>
+        ) : null}
+
+        {/* Progressive Disclosure for Add Asset Form (UX-10) */}
+        <div className="flex justify-end">
+          <button
+            type="button"
+            aria-expanded={showAddForm}
+            onClick={() => setShowAddForm((v) => !v)}
+            className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-surface-raised px-3 py-1 font-mono text-xs text-foreground hover:border-primary"
+          >
+            <Plus className="h-3.5 w-3.5 text-primary" />
+            {showAddForm ? "Hide Add Form" : "Add Asset / Collection"}
+          </button>
+        </div>
+
+        {showAddForm ? (
         <form
           onSubmit={handleAddAsset}
           className="grid grid-cols-1 gap-2 rounded border border-border bg-surface-raised p-3 sm:grid-cols-6 sm:items-end"
@@ -452,6 +502,7 @@ export function AlternativesNetWorthCard({
             Add Asset
           </button>
         </form>
+        ) : null}
       </div>
 
       {/* Bottom Grid: Event-Contract Calibration + Customizable Verified AI Net-Worth Briefing */}

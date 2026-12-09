@@ -24,6 +24,30 @@ export type NavTab =
   | "import"
   | "backtest";
 
+export type PortfolioSubTab =
+  | "overview"
+  | "rebalance"
+  | "watchlist"
+  | "tax"
+  | "alternatives";
+
+export interface JournalDraft {
+  processVerdict: "followed" | "mixed" | "broke" | null;
+  pickedTags: string[];
+  pickedSetupName: string;
+  conviction: number | null;
+  body: string;
+}
+
+export interface BacktestBaselineSnapshot {
+  label: string;
+  netPnl: number;
+  winRate: number | null;
+  profitFactor: number | null;
+  maxDrawdownAbs: number;
+  tradeCount: number;
+}
+
 export type PaletteId = "carbon" | "tokyo-midnight" | "oled" | "sterile-business";
 
 export interface RawInstrumentMeta {
@@ -78,7 +102,7 @@ export interface RawJournalEntry {
   tradeId?: string;
   body: string;
   tags: string[];
-  conviction: number;
+  conviction: number | null;
   phase?: string;
 }
 
@@ -135,7 +159,7 @@ export interface HydratedJournalEntry {
   tradeId: string | null;
   body: string;
   tags: string[];
-  conviction: number;
+  conviction: number | null;
   phase?: string;
 }
 

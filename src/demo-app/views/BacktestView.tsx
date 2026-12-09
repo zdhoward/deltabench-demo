@@ -26,7 +26,11 @@ import { StrategyPriceChart } from "../components/StrategyPriceChart.js";
 import { MonteCarloFanChart } from "../components/MonteCarloFanChart.js";
 import { ParamSweepChart } from "../components/ParamSweepChart.js";
 import { LearnCallout } from "../components/LearnCallout.js";
-import type { ComputedPersonaState, PaletteId } from "../types.js";
+import type {
+  BacktestBaselineSnapshot,
+  ComputedPersonaState,
+  PaletteId,
+} from "../types.js";
 
 type EntryRuleKind =
   | "close_above_sma"
@@ -38,15 +42,6 @@ type EntryRuleKind =
 type ExitRuleKind = "rsi_plus_sma" | "sma_trail" | "channel_stop";
 
 type LabTab = "chart" | "walkforward" | "montecarlo";
-
-interface BaselineSnapshot {
-  label: string;
-  netPnl: number;
-  winRate: number | null;
-  profitFactor: number | null;
-  maxDrawdownAbs: number;
-  tradeCount: number;
-}
 
 const PRESETS: readonly {
   id: string;
@@ -190,10 +185,14 @@ export function BacktestView({
   persona,
   palette,
   learnMode,
+  baseline,
+  onBaselineChange,
 }: {
   persona: ComputedPersonaState;
   palette: PaletteId;
   learnMode: boolean;
+  baseline: BacktestBaselineSnapshot | null;
+  onBaselineChange: (next: BacktestBaselineSnapshot | null) => void;
 }) {
   const def = persona.meta.defaultBacktest;
   const [symbol, setSymbol] = useState(def.symbol);
@@ -210,7 +209,7 @@ export function BacktestView({
   const [mcRuns, setMcRuns] = useState(250);
   const [mcSeed, setMcSeed] = useState("deltabench-demo-v1");
   const [activeTab, setActiveTab] = useState<LabTab>("chart");
-  const [baseline, setBaseline] = useState<BaselineSnapshot | null>(null);
+  const [showFillMarkers, setShowFillMarkers] = useState<boolean>(true);
 
   const activeSeries =
     persona.bars.find((b) => b.symbol === symbol) ?? persona.bars[0]!;
@@ -468,7 +467,7 @@ export function BacktestView({
 
   function pinCurrentAsBaseline() {
     if (!results.ok) return;
-    setBaseline({
+    onBaselineChange({
       label: variantLabel,
       netPnl: results.bt.outputs.metrics.netPnl,
       winRate: results.bt.outputs.metrics.winRate,
@@ -532,9 +531,9 @@ export function BacktestView({
 
     return [
       { title: "Sample Size", value: sampleLabel, tone: sampleTone },
-      { title: "OOS Folds", value: wfLabel, tone: wfTone },
-      { title: "Param Stability", value: stabLabel, tone: stabTone },
-      { title: "MC p95 Tail DD", value: tailLabel, tone: tailTone },
+      { title: "Out-of-Sample Folds", value: wfLabel, tone: wfTone },
+      { title: "Parameter Stability", value: stabLabel, tone: stabTone },
+      { title: "Worst 5% Drawdown (MC)", value: tailLabel, tone: tailTone },
     ] as const;
   }, [results, def.startingEquity, currency]);
 
@@ -873,8 +872,9 @@ export function BacktestView({
             {baseline ? (
               <button
                 type="button"
-                onClick={() => setBaseline(null)}
+                onClick={() => onBaselineChange(null)}
                 title="Clear pinned baseline"
+                aria-label="Clear pinned baseline"
                 className="inline-flex cursor-pointer items-center justify-center rounded border border-border bg-surface-raised px-2.5 py-1.5 text-muted-foreground hover:text-foreground"
               >
                 <PinOff className="h-3.5 w-3.5" />
@@ -1006,7 +1006,7 @@ export function BacktestView({
                 <div className="rounded border border-border bg-card p-3">
                   <div className="text-[11px] text-muted-foreground">Simulated Net P&amp;L</div>
                   <div
-                    className={`mt-1 font-mono text-base font-semibold tnum ${
+                    className={`mt-1 truncate font-mono text-sm font-semibold tnum ${
                       results.bt.outputs.metrics.netPnl >= 0 ? "text-up" : "text-down"
                     }`}
                   >
@@ -1035,7 +1035,7 @@ export function BacktestView({
                 </div>
                 <div className="rounded border border-border bg-card p-3">
                   <div className="text-[11px] text-muted-foreground">Max Drawdown</div>
-                  <div className="mt-1 font-mono text-base font-semibold text-down tnum">
+                  <div className="mt-1 truncate font-mono text-sm font-semibold text-down tnum">
                     -{fmtCurrency(results.bt.outputs.drawdown.maxDrawdownAbs, currency)}
                   </div>
                 </div>
@@ -1101,14 +1101,28 @@ export function BacktestView({
                   <div className="rounded border border-border bg-card p-4">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <CandlestickChart className="h-4 w-4 text-primary" />
+                        <CandlestickChart className="h-4 w-4 text-primary" aria-hidden="true" />
                         <h2 className="text-sm font-semibold">
                           {activeSeries.symbol} Daily Candles + {chartSmaPeriod}d SMA &amp; Signal Fills
                         </h2>
                       </div>
-                      <span className="font-mono text-[11px] text-muted-foreground">
-                        IN = next-bar-open entry · OUT = exit · {results.bt.outputs.fills.length} fills
-                      </span>
+                      <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-muted-foreground">
+                        <span>
+                          <strong className="text-up">▲ Entry</strong> ·{" "}
+                          <strong className="text-down">● Exit</strong> ·{" "}
+                          <strong className="text-primary">— {chartSmaPeriod}d SMA</strong> ·{" "}
+                          {results.bt.outputs.fills.length} fills
+                        </span>
+                        <label className="inline-flex cursor-pointer items-center gap-1 text-foreground">
+                          <input
+                            type="checkbox"
+                            checked={showFillMarkers}
+                            onChange={(e) => setShowFillMarkers(e.target.checked)}
+                            className="accent-primary"
+                          />
+                          <span>Markers</span>
+                        </label>
+                      </div>
                     </div>
                     <StrategyPriceChart
                       bars={activeSeries.bars}
@@ -1116,6 +1130,7 @@ export function BacktestView({
                       smaPeriod={chartSmaPeriod}
                       direction={direction}
                       palette={palette}
+                      showMarkers={showFillMarkers}
                       height={275}
                     />
                   </div>

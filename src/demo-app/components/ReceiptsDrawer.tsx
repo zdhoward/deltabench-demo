@@ -90,7 +90,7 @@ export function ReceiptsDrawer({
               ) : matchedTrades.length < 30 ? (
                 <span className="text-muted-foreground">Caution (N&lt;30)</span>
               ) : (
-                <span className="text-up">N≥30 sufficient</span>
+                <span className="text-up">N≥30 threshold met (historical)</span>
               )}
             </div>
           </div>

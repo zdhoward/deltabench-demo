@@ -17,6 +17,7 @@ export function StrategyPriceChart({
   smaPeriod,
   direction,
   palette,
+  showMarkers = true,
   height = 290,
 }: {
   bars: BacktestBar[];
@@ -24,6 +25,7 @@ export function StrategyPriceChart({
   smaPeriod: number;
   direction: "long" | "short";
   palette: PaletteId;
+  showMarkers?: boolean;
   height?: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -134,13 +136,15 @@ export function StrategyPriceChart({
         };
       });
 
-    createSeriesMarkers(candleSeries, markers);
+    if (showMarkers) {
+      createSeriesMarkers(candleSeries, markers);
+    }
     chart.timeScale().fitContent();
 
     return () => {
       chart.remove();
     };
-  }, [bars, fills, smaPeriod, direction, palette, height]);
+  }, [bars, fills, smaPeriod, direction, palette, showMarkers, height]);
 
   return <div ref={containerRef} className="w-full" style={{ height }} />;
 }

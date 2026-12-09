@@ -40,7 +40,7 @@ export function PreMarketCheckInCard({
   onChange: (next: SessionRiskPlan) => void;
   onOpenSizer: () => void;
 }) {
-  const [expanded, setExpanded] = useState(!plan.checkedIn);
+  const [expanded, setExpanded] = useState(false);
   const readinessScore = Math.round(((plan.sleepScore + plan.focusScore) / 10) * 100);
   const caution =
     plan.sleepScore <= 2 ||
@@ -86,10 +86,11 @@ export function PreMarketCheckInCard({
           </span>
           <button
             type="button"
+            aria-expanded={expanded}
             onClick={() => setExpanded((e) => !e)}
             className="cursor-pointer rounded border border-border bg-surface-raised px-2 py-0.5 text-foreground hover:border-primary"
           >
-            {expanded ? "Hide" : "Edit Plan"}
+            {expanded ? "Hide" : plan.checkedIn ? "Edit Plan" : "Check In"}
           </button>
         </div>
       </div>

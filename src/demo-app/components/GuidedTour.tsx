@@ -8,50 +8,37 @@ export interface TourStep {
   body: string;
   actionHint: string;
   openReceipt?: boolean;
-  personaId?: string;
 }
 
 export const TOUR_STEPS: readonly TourStep[] = [
   {
     tab: "dashboard",
-    badge: "Step 1 of 5 · Dashboard",
-    title: "See What Execution Mistakes Cost Your Equity Curve",
-    body: "Compare your actual realized equity curve against the dashed counterfactual curve with your top mistake tags removed. Filter by date window or instrument, monitor prop drawdown guardrails, and inspect local-hour and weekly calendar P&L.",
-    actionHint: "Try slicing by instrument or clicking any day cell in the P&L calendar below.",
-    personaId: "alex-futures",
-  },
-  {
-    tab: "portfolio",
-    badge: "Step 2 of 5 · Portfolio & Benchmark",
-    title: "Benchmarking, Rebalance Drift & Canadian ACB Tracking",
-    body: "Track long-term portfolios alongside active trading accounts: normalized Index-100 growth vs. benchmark, XIRR, irregular-series volatility, interactive target-weight rebalance deltas, DCA/MER compounding projections, separate CAD/USD exposure, and 30-day superficial-loss scanning.",
-    actionHint: "Adjust target weights or drag the Monthly DCA / MER Fee sliders to recalculate live.",
-    personaId: "jordan-investor",
-  },
-  {
-    tab: "report",
-    badge: "Step 3 of 5 · Habit Report & Receipts",
-    title: "What-If Mistake Simulator, Receipts & Verified AI Summary",
-    body: "Toggle mistake tags to simulate P&L and win-rate impact immediately. Every behavioral finding links back to its exact source trades, enforces min-N sample guardrails, and verifies coaching summaries against the ledger's allowlist.",
-    actionHint: "We opened the Receipts Drawer for Alex's top mistake — click any row to inspect its trades.",
-    openReceipt: true,
-    personaId: "alex-futures",
+    badge: "Step 1 of 4 · Dashboard",
+    title: "Check Performance & Today's Next Action",
+    body: "Start with your account KPIs and equity curve. Toggle the dashed What-If overlay to see how tagged execution mistakes compare against your realized balance.",
+    actionHint: "Filter by date range or symbol, or click any calendar day to inspect its trades.",
   },
   {
     tab: "import",
-    badge: "Step 4 of 5 · Broker Import",
-    title: "DST-Aware Staging, SHA-256 Dedup & Error Quarantine",
-    body: "Load NinjaTrader 8 or generic multi-asset broker CSVs directly in the browser. DeltaBench normalizes IANA timezones across DST boundaries, deduplicates overlapping exports via SHA-256 content hashes, and splits FIFO reversals automatically.",
-    actionHint: "Click 'Apply to Active Account' twice to verify dedup, or test the >10% quarantine gate.",
-    personaId: "alex-futures",
+    badge: "Step 2 of 4 · Broker Import",
+    title: "Load a Sample Export & Preview Before Applying",
+    body: "Upload a broker CSV or pick a sample export, verify the detected dates and trade count, and apply it to your current account without creating duplicates.",
+    actionHint: "Click 'Apply to Account' and follow the handoff button straight to your review queue.",
   },
   {
-    tab: "backtest",
-    badge: "Step 5 of 5 · Strategy Lab",
-    title: "Deterministic Backtesting, Walk-Forward & Monte Carlo",
-    body: "Test entry and exit rules on synthetic EOD bars through the exact same FIFO matcher as live trades. Inspect 250-path Monte Carlo percentile fans, adjacent parameter stability bars, and purged/embargoed out-of-sample walk-forward folds.",
-    actionHint: "Pick a preset or adjust SMA/RSI parameters and click Run Backtest & Validation.",
-    personaId: "alex-futures",
+    tab: "journal",
+    badge: "Step 3 of 4 · Journal Debrief",
+    title: "Debrief Unjournaled Trades in Seconds",
+    body: "Work through the Needs Review queue sorted by largest impact. Pick whether you followed your plan, tag relevant habits, and move directly to the next trade.",
+    actionHint: "Select an explicit process verdict on any unjournaled trade and click 'Save & Next Trade'.",
+  },
+  {
+    tab: "report",
+    badge: "Step 4 of 4 · Habit Report & Receipts",
+    title: "Inspect Source Receipts Behind Every Finding",
+    body: "Every mistake cost and tag statistic links directly to the exact underlying trades. Toggle tags in the What-If simulator to see historical associations honestly.",
+    actionHint: "We opened the Receipts Drawer for your top mistake tag — click any row to audit its trades.",
+    openReceipt: true,
   },
 ];
 
@@ -73,8 +60,8 @@ export function GuidedTour({
 
   return (
     <aside
-      aria-label="Product walkthrough"
-      className="fixed bottom-4 right-4 z-40 w-[min(420px,calc(100vw-2rem))] rounded border border-primary/60 bg-popover p-4 shadow-2xl"
+      aria-label="Quick workflow tour"
+      className="fixed bottom-4 right-4 z-40 w-[min(400px,calc(100vw-2rem))] rounded border border-primary/60 bg-popover p-4 shadow-2xl"
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-primary">

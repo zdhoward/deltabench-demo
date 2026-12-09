@@ -45,7 +45,8 @@ export function RebalanceStudioCard({
   );
   const [cadence, setCadence] = useState<"biweekly" | "monthly" | "custom">("monthly");
   const [includeDividends, setIncludeDividends] = useState<boolean>(false);
-  const [copiedTicket, setCopiedTicket] = useState<boolean>(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const [showAlerts, setShowAlerts] = useState<boolean>(false);
   const [driftThreshold, setDriftThreshold] = useState<number>(5);
   const [reserveRotatePct, setReserveRotatePct] = useState<number>(25);
   const [equitiesDiscounted, setEquitiesDiscounted] = useState<boolean>(true);
@@ -95,17 +96,25 @@ export function RebalanceStudioCard({
     [plan.rows, sleevesWithTargets],
   );
 
-  function handleCopyTicket() {
+  async function handleCopyTicket() {
     if (shoppingList.tickets.length === 0) return;
     const text = shoppingList.tickets
       .map(
         (t) =>
-          `${t.side} ${t.wholeShares} ${t.ticker} @ ${t.unitPrice.toFixed(2)} (~${fmtCurrency(t.estimatedTotal, currency)})`,
+          `${t.side === "BUY" ? "ADD" : "ROTATE"} ${t.wholeShares} ${t.ticker} @ ${t.unitPrice.toFixed(2)} (~${fmtCurrency(t.estimatedTotal, currency)})`,
       )
       .join("\n");
-    void navigator.clipboard?.writeText(text);
-    setCopiedTicket(true);
-    setTimeout(() => setCopiedTicket(false), 1800);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        setCopyStatus("failed");
+        return;
+      }
+      await navigator.clipboard.writeText(text);
+      setCopyStatus("copied");
+      setTimeout(() => setCopyStatus("idle"), 2000);
+    } catch {
+      setCopyStatus("failed");
+    }
   }
 
   function handleExportOrders() {
@@ -340,25 +349,40 @@ export function RebalanceStudioCard({
         </div>
       </div>
 
-      {/* Live Rebalance Notifications Feed */}
-      <div className="space-y-1.5">
-        {plan.notifications.map((n, idx) => (
-          <div
-            key={idx}
-            className={`flex items-start gap-2 rounded border px-3 py-2 text-xs ${
-              n.severity === "warn"
-                ? "border-warning/40 bg-warning/10 text-foreground"
-                : "border-border bg-surface-raised text-muted-foreground"
-            }`}
-          >
-            {n.severity === "warn" ? (
-              <Bell className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
-            ) : (
-              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-            )}
-            <span>{n.message}</span>
+      {/* Compact Collapsible Rule Observations Summary (UX-10) */}
+      <div className="rounded border border-border bg-surface-raised px-3 py-2 text-xs">
+        <button
+          type="button"
+          aria-expanded={showAlerts}
+          onClick={() => setShowAlerts((v) => !v)}
+          className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+        >
+          <span className="flex items-center gap-2">
+            <Bell className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+            <span className="font-medium text-foreground">
+              {plan.notifications.filter((n) => n.severity === "warn").length > 0
+                ? `${plan.notifications.filter((n) => n.severity === "warn").length} drift rule observation(s) fired (±${driftThreshold}% band)`
+                : `All sleeves within your ±${driftThreshold}% target band`}
+            </span>
+          </span>
+          <span className="font-mono text-[10px] text-primary">
+            {showAlerts ? "Hide details" : `View ${plan.notifications.length} note(s)`}
+          </span>
+        </button>
+        {showAlerts ? (
+          <div className="mt-2 space-y-1.5 border-t border-border pt-2">
+            {plan.notifications.map((n, idx) => (
+              <div key={idx} className="flex items-start gap-2 text-muted-foreground">
+                {n.severity === "warn" ? (
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                )}
+                <span>{n.message}</span>
+              </div>
+            ))}
           </div>
-        ))}
+        ) : null}
       </div>
 
       {/* Summary Strip */}
@@ -484,38 +508,40 @@ export function RebalanceStudioCard({
         <span>Informational planning math only · not investment advice</span>
       </div>
 
-      {/* Whole-Share Broker Order Ticket Shopping List */}
+      {/* Whole-Share Scenario Allocation Preview (UX-11 & UX-13) */}
       {shoppingList.tickets.length > 0 ? (
         <div className="space-y-2.5 rounded border border-primary/35 bg-surface-raised p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-semibold text-foreground">
-                Whole-Share Broker Order Ticket ({cadence === "biweekly" ? "Bi-Weekly Payday" : cadence === "monthly" ? "Monthly DCA" : "Custom Deposit"})
+                Illustrative Whole-Share Allocation ({cadence === "biweekly" ? "Bi-Weekly" : cadence === "monthly" ? "Monthly" : "Custom"} Scenario)
               </div>
               <div className="font-mono text-[10px] text-muted-foreground tnum">
-                Total Buy Spend {fmtCurrency(shoppingList.totalBuySpend, currency)}
+                Planned Adds {fmtCurrency(shoppingList.totalBuySpend, currency)}
                 {shoppingList.totalSellProceeds > 0
-                  ? ` · Reserve/Trim Proceeds ${fmtCurrency(shoppingList.totalSellProceeds, currency)}`
+                  ? ` · Reserve/Trim ${fmtCurrency(shoppingList.totalSellProceeds, currency)}`
                   : ""}
                 {" · "}
-                Cash Remainder {fmtCurrency(shoppingList.unallocatedCash, currency)} (kept for next deposit)
+                Cash Remainder {fmtCurrency(shoppingList.unallocatedCash, currency)} (illustrative prices, user-configured rule)
               </div>
             </div>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={handleCopyTicket}
+                onClick={() => void handleCopyTicket()}
                 className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-foreground hover:border-primary"
               >
-                {copiedTicket ? (
+                {copyStatus === "copied" ? (
                   <>
                     <Check className="h-3 w-3 text-up" />
                     Copied
                   </>
+                ) : copyStatus === "failed" ? (
+                  <span className="text-warning">Copy blocked — use CSV</span>
                 ) : (
                   <>
                     <Copy className="h-3 w-3" />
-                    Copy List
+                    Copy Summary
                   </>
                 )}
               </button>
@@ -544,7 +570,7 @@ export function RebalanceStudioCard({
                         : "bg-warning/15 text-warning"
                     }`}
                   >
-                    {t.side} {t.wholeShares} sh
+                    {t.side === "BUY" ? "ADD" : "TRIM"} {t.wholeShares} sh
                   </span>
                   <span className="font-semibold text-primary">{t.ticker}</span>
                 </div>

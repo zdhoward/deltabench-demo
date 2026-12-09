@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 import {
   acbLedger,
-  allocationDrift,
   confirmSuperficialLosses,
   projectPortfolio,
   type AcbEvent,
@@ -33,26 +32,17 @@ import { TaxLossHarvestCard } from "../components/TaxLossHarvestCard.js";
 import { WatchlistRegimeCard } from "../components/WatchlistRegimeCard.js";
 import { AccountLocationCard } from "../components/AccountLocationCard.js";
 import { AlternativesNetWorthCard } from "../components/AlternativesNetWorthCard.js";
-import type { RebalanceSleeveInput, TaxLotInput } from "../investor-tools.js";
-import type { ComputedPersonaState, PaletteId } from "../types.js";
-
-const DEFAULT_TARGETS: Record<string, Record<string, number>> = {
-  "jordan-investor": {
-    "Core Equity ETFs": 60,
-    "US Index ETF (USD)": 20,
-    "Canadian Banks": 10,
-    "Fixed Income": 10,
-  },
-  "maya-swing": {
-    "US Equities": 55,
-    "Equity Options": 25,
-    "FX Swing": 20,
-  },
-  "alex-futures": {
-    "Core Index Futures": 70,
-    "Cash Reserve": 30,
-  },
-};
+import type {
+  AlternativeAssetItem,
+  RebalanceSleeveInput,
+  TaxLotInput,
+  WatchlistGroup,
+} from "../investor-tools.js";
+import type {
+  ComputedPersonaState,
+  PaletteId,
+  PortfolioSubTab,
+} from "../types.js";
 
 function bucketForInstrument(symbol: string, assetClass: string, personaId: string): string {
   if (personaId === "jordan-investor") {
@@ -73,24 +63,27 @@ export function PortfolioView({
   persona,
   palette,
   learnMode,
+  activeTab,
+  onTabChange,
+  customWatchlist,
+  onCustomWatchlistChange,
+  altAssets,
+  onAltAssetsChange,
 }: {
   persona: ComputedPersonaState;
   palette: PaletteId;
   learnMode: boolean;
+  activeTab: PortfolioSubTab;
+  onTabChange: (tab: PortfolioSubTab) => void;
+  customWatchlist: { symbol: string; name: string; group: WatchlistGroup }[];
+  onCustomWatchlistChange: (
+    next: { symbol: string; name: string; group: WatchlistGroup }[],
+  ) => void;
+  altAssets: AlternativeAssetItem[];
+  onAltAssetsChange: (next: AlternativeAssetItem[]) => void;
 }) {
   const currency = persona.meta.account.currency;
-  const [activeTab, setActiveTab] = useState<
-    "overview" | "rebalance" | "watchlist" | "tax" | "alternatives"
-  >("overview");
-
-  // Interactive target allocation weights (rebalance planner)
-  const initialWeights = DEFAULT_TARGETS[persona.meta.id] ?? {
-    "Core Equity": 70,
-    "Cash Reserve": 30,
-  };
-  const [targetWeights, setTargetWeights] =
-    useState<Record<string, number>>(initialWeights);
-  const [driftThreshold, setDriftThreshold] = useState(5);
+  const [taxSubMode, setTaxSubMode] = useState<"harvest" | "location">("harvest");
 
   // Interactive DCA / Dividend / MER projection sliders
   const [monthlyContrib, setMonthlyContrib] = useState(
@@ -239,41 +232,7 @@ export function PortfolioView({
     };
   }, [persona, holdings]);
 
-  // 3. Real Allocation Drift via src/investor/core.ts
-  const drift = useMemo(() => {
-    const currentByBucket: Record<string, number> = {};
-    for (const key of Object.keys(targetWeights)) currentByBucket[key] = 0;
-
-    if (allocationRows.length > 0) {
-      for (const row of allocationRows) {
-        const b = bucketForInstrument(
-          row.holding.symbol,
-          row.assetClass,
-          persona.meta.id,
-        );
-        currentByBucket[b] = (currentByBucket[b] ?? 0) + Math.abs(row.holding.currentValue);
-      }
-    } else {
-      // Flat intraday futures account — show capital split between active margin & cash reserve
-      const eq = persona.meta.account.startingBalance + persona.stats.netPnl;
-      currentByBucket["Core Index Futures"] = Math.round(eq * 0.62);
-      currentByBucket["Cash Reserve"] = Math.round(eq * 0.38);
-    }
-
-    const normalizedTargets: Record<string, number> = {};
-    const sum = Object.values(targetWeights).reduce((s, v) => s + Math.max(0, v), 0) || 1;
-    for (const [k, v] of Object.entries(targetWeights)) {
-      normalizedTargets[k] = Math.max(0, v) / sum;
-    }
-
-    return allocationDrift(
-      { targets: normalizedTargets },
-      { current: currentByBucket },
-      driftThreshold,
-    );
-  }, [allocationRows, persona, targetWeights, driftThreshold]);
-
-  // 4. Real DCA + Dividend + MER Projection via src/investor/core.ts
+  // 3. Real DCA + Dividend + MER Projection via src/investor/core.ts
   const projection = useMemo(() => {
     const startingValue = Math.max(
       10000,
@@ -587,13 +546,17 @@ export function PortfolioView({
         body="Use Overview to compare against benchmarks and model long-term compounding, Flexible Rebalancer for no-sell 'Buy the Discount' or Gold-reserve routing, Metals & Watchlist for SMA crossover alerts, and Tax-Loss Cart to plan year-end write-offs without tripping 30-day superficial-loss rules."
       />
 
-      {/* Focused Portfolio Tool Tabs */}
-      <div className="flex flex-wrap gap-1.5 border-b border-border pb-2">
+      {/* Focused Portfolio Tool Tabs (UX-14 role=tablist/tab/aria-selected) */}
+      <div
+        role="tablist"
+        aria-label="Portfolio tools"
+        className="flex flex-wrap gap-1.5 border-b border-border pb-2"
+      >
         {[
-          { id: "overview" as const, label: "Overview & Benchmark", icon: PieChart },
-          { id: "rebalance" as const, label: "Flexible Rebalancer", icon: Scale },
-          { id: "watchlist" as const, label: "Metals & Watchlist", icon: Eye },
-          { id: "tax" as const, label: "Tax-Loss Cart & ACB", icon: ShoppingCart },
+          { id: "overview" as const, label: "Overview", icon: PieChart },
+          { id: "rebalance" as const, label: "Rebalancer", icon: Scale },
+          { id: "watchlist" as const, label: "Watchlist & Metals", icon: Eye },
+          { id: "tax" as const, label: "Tax-Loss & ACB", icon: ShoppingCart },
           { id: "alternatives" as const, label: "Net Worth & Alts", icon: Layers },
         ].map((t) => {
           const Icon = t.icon;
@@ -602,14 +565,16 @@ export function PortfolioView({
             <button
               key={t.id}
               type="button"
-              onClick={() => setActiveTab(t.id)}
+              role="tab"
+              aria-selected={active}
+              onClick={() => onTabChange(t.id)}
               className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-3 py-1.5 font-mono text-xs transition-colors ${
                 active
                   ? "bg-primary text-primary-foreground font-medium"
                   : "border border-border bg-card text-muted-foreground hover:text-foreground"
               }`}
             >
-              <Icon className="h-3.5 w-3.5" />
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
               {t.label}
             </button>
           );
@@ -625,7 +590,12 @@ export function PortfolioView({
           learnMode={learnMode}
         />
       ) : activeTab === "watchlist" ? (
-        <WatchlistRegimeCard compact={false} learnMode={learnMode} />
+        <WatchlistRegimeCard
+          compact={false}
+          learnMode={learnMode}
+          customSpecs={customWatchlist}
+          onCustomSpecsChange={onCustomWatchlistChange}
+        />
       ) : activeTab === "alternatives" ? (
         <AlternativesNetWorthCard
           coreLiquidEquity={Math.max(
@@ -635,59 +605,94 @@ export function PortfolioView({
               : persona.meta.account.startingBalance + persona.stats.netPnl,
           )}
           currency={currency}
+          items={altAssets}
+          onItemsChange={onAltAssetsChange}
           learnMode={learnMode}
         />
       ) : activeTab === "tax" ? (
         <div className="space-y-4">
-          <TaxLossHarvestCard
-            accountName={persona.meta.account.name}
-            currency={currency}
-            lots={harvestBook.lots}
-            isIllustrativeBook={harvestBook.isIllustrative}
-            learnMode={learnMode}
-          />
-          <AccountLocationCard currency={currency} learnMode={learnMode} />
-          <div className="rounded border border-border bg-card p-4">
-            <div className="mb-2 flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-sm font-semibold">
-                <Landmark className="h-4 w-4 text-primary" />
-                Canadian ACB Lot Ledger &amp; 30-Day Superficial-Loss Scan
-              </div>
-              <span className="font-mono text-[10px] text-muted-foreground">
-                Informational · not tax advice
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-3 font-mono text-xs tnum">
-              <div className="rounded bg-surface-raised p-2.5">
-                <div className="text-[10px] text-muted-foreground">Audited Symbol</div>
-                <div className="mt-0.5 font-semibold">{acbAudit.symbol}</div>
-              </div>
-              <div className="rounded bg-surface-raised p-2.5">
-                <div className="text-[10px] text-muted-foreground">Total ACB</div>
-                <div className="mt-0.5 font-semibold">
-                  {fmtCurrency(acbAudit.ledger.totalAcb, currency)}
-                </div>
-              </div>
-              <div className="rounded bg-surface-raised p-2.5">
-                <div className="text-[10px] text-muted-foreground">Cash Dividends</div>
-                <div className="mt-0.5 font-semibold text-up">
-                  {fmtCurrency(acbAudit.ledger.dividendsReceived, currency)}
-                </div>
-              </div>
-            </div>
-            {acbAudit.supFlags.length > 0 ? (
-              <div className="mt-3 rounded border border-warning/40 bg-warning/10 p-2.5 font-mono text-[11px] text-warning">
-                {acbAudit.isInvestorDemo ? "Illustrative VFV@TSX 30-day check: " : ""}
-                {acbAudit.supFlags[0]!.ts.toISOString().slice(0, 10)} ·{" "}
-                {fmtCurrency(acbAudit.supFlags[0]!.lossAmount, currency, { signed: true })} —{" "}
-                {acbAudit.supFlags[0]!.reason}
-              </div>
-            ) : (
-              <div className="mt-3 font-mono text-[11px] text-muted-foreground">
-                0 superficial-loss windows flagged on {acbAudit.symbol}.
-              </div>
-            )}
+          {/* Sub-mode switcher prevents stacking two heavy tax tools (UX-10) */}
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              aria-pressed={taxSubMode === "harvest"}
+              onClick={() => setTaxSubMode("harvest")}
+              className={`cursor-pointer rounded border px-3 py-1 font-mono text-xs ${
+                taxSubMode === "harvest"
+                  ? "border-primary bg-primary/15 text-primary font-medium"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Year-End Tax-Loss Harvest Cart
+            </button>
+            <button
+              type="button"
+              aria-pressed={taxSubMode === "location"}
+              onClick={() => setTaxSubMode("location")}
+              className={`cursor-pointer rounded border px-3 py-1 font-mono text-xs ${
+                taxSubMode === "location"
+                  ? "border-primary bg-primary/15 text-primary font-medium"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Account-Location Optimizer &amp; Canadian ACB
+            </button>
           </div>
+
+          {taxSubMode === "harvest" ? (
+            <TaxLossHarvestCard
+              accountName={persona.meta.account.name}
+              currency={currency}
+              lots={harvestBook.lots}
+              isIllustrativeBook={harvestBook.isIllustrative}
+              learnMode={learnMode}
+            />
+          ) : (
+            <div className="space-y-4">
+              <AccountLocationCard currency={currency} learnMode={learnMode} />
+              <div className="rounded border border-border bg-card p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-sm font-semibold">
+                    <Landmark className="h-4 w-4 text-primary" aria-hidden="true" />
+                    Canadian ACB Lot Ledger &amp; 30-Day Superficial-Loss Scan
+                  </div>
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    Informational · not tax advice
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-3 font-mono text-xs tnum">
+                  <div className="rounded bg-surface-raised p-2.5">
+                    <div className="text-[10px] text-muted-foreground">Audited Symbol</div>
+                    <div className="mt-0.5 font-semibold">{acbAudit.symbol}</div>
+                  </div>
+                  <div className="rounded bg-surface-raised p-2.5">
+                    <div className="text-[10px] text-muted-foreground">Total ACB</div>
+                    <div className="mt-0.5 font-semibold">
+                      {fmtCurrency(acbAudit.ledger.totalAcb, currency)}
+                    </div>
+                  </div>
+                  <div className="rounded bg-surface-raised p-2.5">
+                    <div className="text-[10px] text-muted-foreground">Cash Dividends</div>
+                    <div className="mt-0.5 font-semibold text-up">
+                      {fmtCurrency(acbAudit.ledger.dividendsReceived, currency)}
+                    </div>
+                  </div>
+                </div>
+                {acbAudit.supFlags.length > 0 ? (
+                  <div className="mt-3 rounded border border-warning/40 bg-warning/10 p-2.5 font-mono text-[11px] text-warning">
+                    {acbAudit.isInvestorDemo ? "Illustrative VFV@TSX 30-day check: " : ""}
+                    {acbAudit.supFlags[0]!.ts.toISOString().slice(0, 10)} ·{" "}
+                    {fmtCurrency(acbAudit.supFlags[0]!.lossAmount, currency, { signed: true })} —{" "}
+                    {acbAudit.supFlags[0]!.reason}
+                  </div>
+                ) : (
+                  <div className="mt-3 font-mono text-[11px] text-muted-foreground">
+                    0 superficial-loss windows flagged on {acbAudit.symbol}.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -737,7 +742,7 @@ export function PortfolioView({
           </div>
           <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
             {benchmarkMetrics.mwr !== null
-              ? "Cash-flow weighted (bisection)"
+              ? "Cash-flow adjusted (XIRR)"
               : "Simple return (<3 cash flows)"}
           </div>
         </div>
@@ -784,121 +789,32 @@ export function PortfolioView({
         />
       </div>
 
-      {/* Allocation Drift Planner + Per-Currency Exposure */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded border border-border bg-card p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <PieChart className="h-4 w-4 text-primary" />
-              <h2 className="text-base font-semibold">
-                Allocation Drift & Rebalance Planner
-              </h2>
-            </div>
-            <div className="flex items-center gap-2">
-              {drift.rebalancePrompt ? (
-                <span className="rounded bg-warning/15 px-2 py-0.5 font-mono text-[10px] uppercase text-warning">
-                  Drift ≥ {driftThreshold}pp
-                </span>
-              ) : (
-                <span className="rounded bg-up/15 px-2 py-0.5 font-mono text-[10px] uppercase text-up">
-                  Within Band
-                </span>
-              )}
-              <label htmlFor="drift-threshold" className="sr-only">
-                Drift threshold percentage points
-              </label>
-              <input
-                id="drift-threshold"
-                name="drift-threshold"
-                type="number"
-                min={1}
-                max={20}
-                value={driftThreshold}
-                onChange={(e) =>
-                  setDriftThreshold(Math.max(1, Math.min(20, Number(e.target.value) || 5)))
-                }
-                className="w-14 rounded border border-input bg-background px-1.5 py-0.5 text-center font-mono text-xs"
-                title="Rebalance prompt threshold (pp)"
-              />
-            </div>
+      {/* Per-Currency Exposure & Holdings Table (De-duplicated — Rebalancer & ACB live in their dedicated tabs, UX-02) */}
+      <div className="rounded border border-border bg-card p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Scale className="h-4 w-4 text-primary" aria-hidden="true" />
+            <h2 className="text-base font-semibold">
+              Holdings Weight &amp; Per-Currency Exposure
+            </h2>
           </div>
-
-          <div className="space-y-3">
-            {drift.buckets.map((b) => {
-              const over = b.driftPp > 0;
-              return (
-                <div
-                  key={b.key}
-                  className="space-y-1.5 rounded border border-border bg-surface-raised p-2.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-medium">{b.key}</span>
-                    <div className="flex items-center gap-2 font-mono text-[11px] tnum">
-                      <label htmlFor={`target-${b.key}`} className="text-muted-foreground">
-                        Target %
-                      </label>
-                      <input
-                        id={`target-${b.key}`}
-                        name={`target-${b.key}`}
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={targetWeights[b.key] ?? Math.round(b.targetPct)}
-                        onChange={(e) =>
-                          setTargetWeights((prev) => ({
-                            ...prev,
-                            [b.key]: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
-                          }))
-                        }
-                        className="w-14 rounded border border-input bg-background px-1.5 py-0.5 text-right font-mono text-xs"
-                      />
-                      <span className="text-muted-foreground">
-                        Actual {b.actualPct.toFixed(1)}%
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Dual bar: target marker + actual fill */}
-                  <div className="relative h-2.5 overflow-hidden rounded-sm bg-background">
-                    <div
-                      className="h-full bg-primary/70"
-                      style={{ width: `${Math.min(100, b.actualPct).toFixed(1)}%` }}
-                    />
-                    <div
-                      className="absolute inset-y-0 w-0.5 bg-foreground"
-                      style={{ left: `${Math.min(99, b.targetPct).toFixed(1)}%` }}
-                      title={`Target ${b.targetPct.toFixed(1)}%`}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between font-mono text-[11px] tnum">
-                    <span className={Math.abs(b.driftPp) >= driftThreshold ? "text-warning" : "text-muted-foreground"}>
-                      Drift {over ? "+" : ""}
-                      {b.driftPp.toFixed(1)}pp
-                    </span>
-                    <span className={b.rebalanceDelta >= 0 ? "text-up" : "text-down"}>
-                      Rebalance: {fmtCurrency(b.rebalanceDelta, currency, { signed: true })}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="flex items-center gap-3 font-mono text-[11px]">
+            <button
+              type="button"
+              onClick={() => onTabChange("rebalance")}
+              className="cursor-pointer text-primary hover:underline"
+            >
+              Open Rebalancer →
+            </button>
+            <button
+              type="button"
+              onClick={() => onTabChange("tax")}
+              className="cursor-pointer text-muted-foreground hover:text-primary hover:underline"
+            >
+              Tax-Loss &amp; ACB →
+            </button>
           </div>
         </div>
-
-        {/* Per-Currency Exposure & Holdings Table */}
-        <div className="rounded border border-border bg-card p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Scale className="h-4 w-4 text-primary" />
-              <h2 className="text-base font-semibold">
-                Per-Currency Exposure & Concentration
-              </h2>
-            </div>
-            <span className="font-mono text-[11px] text-muted-foreground">
-              ≥50% single-symbol alert · never blended
-            </span>
-          </div>
 
           {exposure.length === 0 ? (
             <p className="rounded bg-surface-raised p-3 text-xs text-muted-foreground">
@@ -997,86 +913,28 @@ export function PortfolioView({
               ))}
             </div>
           )}
-
-          {/* Canadian ACB + Superficial-Loss Audit */}
-          <div className="mt-4 rounded border border-border bg-surface-raised p-3">
-            <div className="mb-1.5 flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-xs font-semibold">
-                <Landmark className="h-3.5 w-3.5 text-primary" />
-                Canadian ACB Lot Ledger & 30-Day Superficial-Loss Scan
-              </div>
-              <span className="font-mono text-[10px] text-muted-foreground">
-                Informational · not tax advice
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2 font-mono text-xs tnum">
-              <div>
-                <div className="text-[10px] text-muted-foreground">Symbol</div>
-                <div className="font-semibold">{acbAudit.symbol}</div>
-              </div>
-              <div>
-                <div className="text-[10px] text-muted-foreground">Total ACB</div>
-                <div className="font-semibold">
-                  {fmtCurrency(acbAudit.ledger.totalAcb, currency)}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-muted-foreground">
-                  Cash Dividends
-                </div>
-                <div className="font-semibold text-up">
-                  {fmtCurrency(acbAudit.ledger.dividendsReceived, currency)}
-                </div>
-              </div>
-            </div>
-            {acbAudit.supFlags.length > 0 ? (
-              <div className="mt-2 rounded border border-warning/40 bg-warning/10 p-2 font-mono text-[11px] text-warning">
-                {acbAudit.isInvestorDemo ? "Illustrative VFV@TSX 30-day check: " : ""}
-                {acbAudit.supFlags[0]!.ts.toISOString().slice(0, 10)} ·{" "}
-                {fmtCurrency(acbAudit.supFlags[0]!.lossAmount, currency, { signed: true })} —{" "}
-                {acbAudit.supFlags[0]!.reason}
-              </div>
-            ) : (
-              <div className="mt-2 font-mono text-[11px] text-muted-foreground">
-                0 superficial-loss windows flagged on {acbAudit.symbol}.
-              </div>
-            )}
-          </div>
-        </div>
       </div>
 
-      {/* Interactive DCA + Dividend + MER Compounding Calculator */}
-      <div className="rounded border border-border bg-card p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      {/* Collapsible DCA + Dividend + MER Compounding Projector (UX-02 & UX-10) */}
+      <details className="rounded border border-border bg-card p-4">
+        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Calculator className="h-4 w-4 text-primary" />
-            <h2 className="text-base font-semibold">
-              DCA, Dividend & MER Fee-Drag Projector
-            </h2>
+            <Calculator className="h-4 w-4 text-primary" aria-hidden="true" />
+            <span className="text-base font-semibold">
+              Long-Term DCA, Dividend &amp; MER Fee-Drag Projector
+            </span>
           </div>
-          <div className="flex flex-wrap gap-4 font-mono text-xs tnum">
+          <div className="flex flex-wrap gap-3 font-mono text-xs tnum">
             <span>
-              Projected:{" "}
+              {horizonYears}y Projected:{" "}
               <strong className="text-up">
                 {fmtCompactCurrency(projection.finalValue, currency, { signed: false })}
               </strong>
             </span>
-            <span>
-              Contributions:{" "}
-              <strong>{fmtCompactCurrency(projection.totalContributions, currency, { signed: false })}</strong>
-            </span>
-            <span>
-              Compounded Growth:{" "}
-              <strong className="text-primary">
-                {fmtCompactCurrency(projection.totalGrowth, currency, { signed: true })}
-              </strong>
-            </span>
-            <span>
-              Cumulative Divs:{" "}
-              <strong>{fmtCompactCurrency(projection.totalDividends, currency, { signed: false })}</strong>
-            </span>
+            <span className="text-primary">Expand sliders ▾</span>
           </div>
-        </div>
+        </summary>
+        <div className="mt-4 border-t border-border pt-4">
 
         <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
           <label htmlFor="proj-monthly" className="space-y-1 text-xs text-muted-foreground">
@@ -1167,7 +1025,8 @@ export function PortfolioView({
         </div>
 
         <ProjectionChart projection={projection} currency={currency} />
-      </div>
+        </div>
+      </details>
         </>
       )}
     </section>

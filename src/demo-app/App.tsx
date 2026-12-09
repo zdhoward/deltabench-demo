@@ -1,20 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   BarChart3,
   BookOpen,
   BookOpenCheck,
   Calculator,
+  ChevronDown,
   Compass,
   FileUp,
   FlaskConical,
   LayoutDashboard,
   Lightbulb,
+  Menu,
   PieChart,
   RotateCcw,
   Search,
+  Settings2,
   Shield,
   TableProperties,
+  X,
 } from "lucide-react";
 import type { Fill } from "../domain/types.js";
 import {
@@ -30,6 +34,11 @@ import {
   defaultSessionRiskPlan,
   type SessionRiskPlan,
 } from "./components/PreMarketCheckInCard.js";
+import {
+  defaultSetupsForPersona,
+  type PlaybookSetup,
+} from "./components/PlaybookPanel.js";
+import { INITIAL_ALT_ASSETS } from "./components/AlternativesNetWorthCard.js";
 import { ReceiptsDrawer } from "./components/ReceiptsDrawer.js";
 import {
   buildDefaultCommands,
@@ -42,41 +51,107 @@ import { JournalView } from "./views/JournalView.js";
 import { HabitReportView } from "./views/HabitReportView.js";
 import { ImportView } from "./views/ImportView.js";
 import { BacktestView } from "./views/BacktestView.js";
+import type { AlternativeAssetItem, WatchlistGroup } from "./investor-tools.js";
 import type {
+  BacktestBaselineSnapshot,
   ComputedPersonaState,
+  JournalDraft,
   NavTab,
   PaletteId,
+  PortfolioSubTab,
   RawJournalEntry,
   ReceiptsSelection,
 } from "./types.js";
 
-const NAV_ITEMS: readonly {
-  id: NavTab;
-  label: string;
-  icon: typeof LayoutDashboard;
+const NAV_GROUPS: readonly {
+  title: string;
+  items: readonly {
+    id: NavTab;
+    label: string;
+    icon: typeof LayoutDashboard;
+  }[];
 }[] = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "portfolio", label: "Portfolio", icon: PieChart },
-  { id: "trades", label: "Trades", icon: TableProperties },
-  { id: "journal", label: "Journal", icon: BookOpen },
-  { id: "report", label: "Habit Report", icon: BarChart3 },
-  { id: "import", label: "Import", icon: FileUp },
-  { id: "backtest", label: "Strategy Lab", icon: FlaskConical },
+  {
+    title: "Daily Loop",
+    items: [
+      { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+      { id: "import", label: "Import", icon: FileUp },
+      { id: "journal", label: "Journal", icon: BookOpen },
+      { id: "report", label: "Habit Report", icon: BarChart3 },
+      { id: "trades", label: "Trades", icon: TableProperties },
+    ],
+  },
+  {
+    title: "Investing",
+    items: [{ id: "portfolio", label: "Portfolio", icon: PieChart }],
+  },
+  {
+    title: "Research",
+    items: [{ id: "backtest", label: "Strategy Lab", icon: FlaskConical }],
+  },
 ];
+
+const VALID_TABS = new Set<NavTab>([
+  "dashboard",
+  "portfolio",
+  "trades",
+  "journal",
+  "report",
+  "import",
+  "backtest",
+]);
+
+const VALID_SUBS = new Set<PortfolioSubTab>([
+  "overview",
+  "rebalance",
+  "watchlist",
+  "tax",
+  "alternatives",
+]);
 
 const PALETTES: readonly {
   id: PaletteId;
   label: string;
   mode: "dark" | "light";
 }[] = [
-  { id: "carbon", label: "Carbon", mode: "dark" },
-  { id: "tokyo-midnight", label: "Midnight", mode: "dark" },
-  { id: "oled", label: "OLED", mode: "dark" },
+  { id: "carbon", label: "Carbon (Dark)", mode: "dark" },
+  { id: "tokyo-midnight", label: "Tokyo Midnight", mode: "dark" },
+  { id: "oled", label: "OLED True Black", mode: "dark" },
   { id: "sterile-business", label: "Light", mode: "light" },
 ];
 
+export interface CustomWatchSpec {
+  symbol: string;
+  name: string;
+  group: WatchlistGroup;
+}
+
+function readUrlNav(
+  validPersonaIds: string[],
+  fallbackPersona: string,
+): { personaId: string; tab: NavTab; portfolioSub: PortfolioSubTab } {
+  const params = new URLSearchParams(window.location.search);
+  const acct = params.get("acct");
+  const tab = params.get("tab") as NavTab | null;
+  const sub = params.get("sub") as PortfolioSubTab | null;
+  return {
+    personaId: acct && validPersonaIds.includes(acct) ? acct : fallbackPersona,
+    tab: tab && VALID_TABS.has(tab) ? tab : "dashboard",
+    portfolioSub: sub && VALID_SUBS.has(sub) ? sub : "overview",
+  };
+}
+
 export function App() {
   const rawBundles = useMemo(() => getPersonaBundles(), []);
+  const validPersonaIds = useMemo(
+    () => rawBundles.map((b) => b.meta.id),
+    [rawBundles],
+  );
+  const initialNav = useMemo(
+    () => readUrlNav(validPersonaIds, rawBundles[0]?.meta.id ?? "alex-futures"),
+    [validPersonaIds, rawBundles],
+  );
+
   const [personas, setPersonas] = useState<Record<string, ComputedPersonaState>>(() =>
     buildInitialPersonaStates(),
   );
@@ -87,17 +162,28 @@ export function App() {
     Record<string, RawJournalEntry[]>
   >({});
 
-  const [activePersonaId, setActivePersonaId] = useState<string>(
-    rawBundles[0]?.meta.id ?? "alex-futures",
+  // Lifted session-scoped UX state (UX-05: survives tab switching; cleared on Reset Session)
+  const [journalDrafts, setJournalDrafts] = useState<Record<string, JournalDraft>>(
+    {},
   );
-  const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
-  const [palette, setPalette] = useState<PaletteId>("carbon");
-  const [receipts, setReceipts] = useState<ReceiptsSelection | null>(null);
-  const [tourStep, setTourStep] = useState<number | null>(null);
-  const [methodOpen, setMethodOpen] = useState<boolean>(false);
-  const [sizerOpen, setSizerOpen] = useState<boolean>(false);
-  const [learnMode, setLearnMode] = useState<boolean>(true);
-  const [cmdOpen, setCmdOpen] = useState<boolean>(false);
+  const [playbookByPersona, setPlaybookByPersona] = useState<
+    Record<string, PlaybookSetup[]>
+  >(() => {
+    const map: Record<string, PlaybookSetup[]> = {};
+    for (const b of rawBundles) map[b.meta.id] = defaultSetupsForPersona(b.meta.id);
+    return map;
+  });
+  const [customWatchlist, setCustomWatchlist] = useState<CustomWatchSpec[]>([]);
+  const [altsByPersona, setAltsByPersona] = useState<
+    Record<string, AlternativeAssetItem[]>
+  >(() => {
+    const map: Record<string, AlternativeAssetItem[]> = {};
+    for (const b of rawBundles) map[b.meta.id] = INITIAL_ALT_ASSETS;
+    return map;
+  });
+  const [backtestBaselines, setBacktestBaselines] = useState<
+    Record<string, BacktestBaselineSnapshot | null>
+  >({});
   const [sessionPlans, setSessionPlans] = useState<
     Record<string, SessionRiskPlan>
   >(() => {
@@ -111,6 +197,24 @@ export function App() {
     return map;
   });
 
+  const [activePersonaId, setActivePersonaId] = useState<string>(
+    initialNav.personaId,
+  );
+  const [activeTab, setActiveTab] = useState<NavTab>(initialNav.tab);
+  const [portfolioSubTab, setPortfolioSubTab] = useState<PortfolioSubTab>(
+    initialNav.portfolioSub,
+  );
+  const [palette, setPalette] = useState<PaletteId>("carbon");
+  const [receipts, setReceipts] = useState<ReceiptsSelection | null>(null);
+  const [tourStep, setTourStep] = useState<number | null>(null);
+  const [methodOpen, setMethodOpen] = useState<boolean>(false);
+  const [sizerOpen, setSizerOpen] = useState<boolean>(false);
+  const [learnMode, setLearnMode] = useState<boolean>(true);
+  const [cmdOpen, setCmdOpen] = useState<boolean>(false);
+  const [menuOpen, setMenuOpen] = useState<boolean>(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
   const activePersona = personas[activePersonaId] ?? Object.values(personas)[0]!;
   const activeSessionPlan =
     sessionPlans[activePersona.meta.id] ??
@@ -119,16 +223,55 @@ export function App() {
       activePersona.meta.account.startingBalance,
     );
 
+  // Sync navigation state to URL so Back/Forward works cleanly (UX-05)
+  const syncUrl = useCallback(
+    (acct: string, tab: NavTab, sub: PortfolioSubTab, push = true) => {
+      const params = new URLSearchParams();
+      params.set("acct", acct);
+      params.set("tab", tab);
+      if (tab === "portfolio") params.set("sub", sub);
+      const nextUrl = `${window.location.pathname}?${params.toString()}`;
+      if (push) window.history.pushState(null, "", nextUrl);
+      else window.history.replaceState(null, "", nextUrl);
+    },
+    [],
+  );
+
   useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setCmdOpen((prev) => !prev);
-      }
+    function onPopState() {
+      const parsed = readUrlNav(
+        validPersonaIds,
+        rawBundles[0]?.meta.id ?? "alex-futures",
+      );
+      setActivePersonaId(parsed.personaId);
+      setActiveTab(parsed.tab);
+      setPortfolioSubTab(parsed.portfolioSub);
+      setReceipts(null);
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [rawBundles, validPersonaIds]);
+
+  const navigate = useCallback(
+    (tab: NavTab, sub?: PortfolioSubTab) => {
+      const nextSub = sub ?? (tab === "portfolio" ? portfolioSubTab : "overview");
+      setActiveTab(tab);
+      if (sub) setPortfolioSubTab(sub);
+      setMobileNavOpen(false);
+      syncUrl(activePersonaId, tab, nextSub, true);
+    },
+    [activePersonaId, portfolioSubTab, syncUrl],
+  );
+
+  const selectPersona = useCallback(
+    (id: string) => {
+      setActivePersonaId(id);
+      setReceipts(null);
+      setMobileNavOpen(false);
+      syncUrl(id, activeTab, portfolioSubTab, true);
+    },
+    [activeTab, portfolioSubTab, syncUrl],
+  );
 
   useEffect(() => {
     const html = document.documentElement;
@@ -137,16 +280,61 @@ export function App() {
     html.setAttribute("data-mode", pInfo.mode);
   }, [palette]);
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      } else if (e.key === "Escape") {
+        setMenuOpen(false);
+        setMobileNavOpen(false);
+      }
+    }
+    function onDocClick(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onDocClick);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onDocClick);
+    };
+  }, []);
+
   const hasSessionEdits =
     Object.values(extraFillsByPersona).some((arr) => arr.length > 0) ||
-    Object.values(extraJournalByPersona).some((arr) => arr.length > 0);
+    Object.values(extraJournalByPersona).some((arr) => arr.length > 0) ||
+    Object.keys(journalDrafts).length > 0 ||
+    customWatchlist.length > 0 ||
+    Object.values(sessionPlans).some((p) => p.checkedIn) ||
+    Object.values(backtestBaselines).some(Boolean);
 
   const handleResetSession = useCallback(() => {
     setExtraFillsByPersona({});
     setExtraJournalByPersona({});
+    setJournalDrafts({});
+    setCustomWatchlist([]);
+    setBacktestBaselines({});
+    const resetPlans: Record<string, SessionRiskPlan> = {};
+    const resetPlaybooks: Record<string, PlaybookSetup[]> = {};
+    const resetAlts: Record<string, AlternativeAssetItem[]> = {};
+    for (const b of rawBundles) {
+      resetPlans[b.meta.id] = defaultSessionRiskPlan(
+        b.meta.account.kind,
+        b.meta.account.startingBalance,
+      );
+      resetPlaybooks[b.meta.id] = defaultSetupsForPersona(b.meta.id);
+      resetAlts[b.meta.id] = INITIAL_ALT_ASSETS;
+    }
+    setSessionPlans(resetPlans);
+    setPlaybookByPersona(resetPlaybooks);
+    setAltsByPersona(resetAlts);
     setPersonas(buildInitialPersonaStates());
     setReceipts(null);
-  }, []);
+    setMenuOpen(false);
+  }, [rawBundles]);
 
   const handleCommitFills = useCallback(
     (newFills: Fill[]): number => {
@@ -204,18 +392,13 @@ export function App() {
       const step = TOUR_STEPS[idx];
       if (!step) return;
       setTourStep(idx);
-      const targetPersonaId = step.personaId ?? activePersonaId;
-      if (step.personaId) {
-        setActivePersonaId(step.personaId);
-      }
-      setActiveTab(step.tab);
+      navigate(step.tab);
       if (step.openReceipt) {
-        const targetPersona = personas[targetPersonaId] ?? activePersona;
-        const topMistake = targetPersona.behavioral.mistakes[0];
+        const topMistake = activePersona.behavioral.mistakes[0];
         if (topMistake) {
-          const ids = targetPersona.trades
+          const ids = activePersona.trades
             .filter((t) =>
-              (targetPersona.tradeTags.get(t.id) ?? []).includes(topMistake.tag),
+              (activePersona.tradeTags.get(t.id) ?? []).includes(topMistake.tag),
             )
             .map((t) => t.id);
           setReceipts({
@@ -228,7 +411,7 @@ export function App() {
         setReceipts(null);
       }
     },
-    [activePersona, activePersonaId, personas],
+    [activePersona, navigate],
   );
 
   const activeEquity =
@@ -246,11 +429,8 @@ export function App() {
   const commandItems = useMemo(
     () =>
       buildDefaultCommands({
-        navigate: setActiveTab,
-        selectPersona: (id) => {
-          setActivePersonaId(id);
-          setReceipts(null);
-        },
+        navigate,
+        selectPersona,
         personas: rawBundles.map((b) => ({
           id: b.meta.id,
           name: b.meta.name,
@@ -262,164 +442,71 @@ export function App() {
         toggleLearn: () => setLearnMode((v) => !v),
         setPalette,
       }),
-    [openStep, rawBundles],
+    [navigate, openStep, rawBundles, selectPersona],
   );
 
-  return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
-      {/* Persistent Compliance Banner */}
-      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-raised px-4 py-2 text-xs">
-        <div className="flex items-center gap-2 font-mono">
-          <span className="h-2 w-2 rounded-full bg-up" aria-hidden="true" />
-          <span className="font-medium text-foreground">
-            Live demo · sample data · not investment advice · changes aren&apos;t saved
-          </span>
+  const renderSidebar = (mobile: boolean) => {
+    const switcherId = mobile ? "account-switcher-mobile" : "account-switcher";
+    return (
+      <>
+        <div className="mb-4 flex items-center gap-2">
+          <Activity className="h-5 w-5 text-primary" aria-hidden="true" />
+          <div>
+            <div className="text-base font-semibold leading-none tracking-tight">
+              DeltaBench
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              Trading &amp; Portfolio
+            </div>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setCmdOpen(true)}
-            title="Quick jump (Ctrl+K)"
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2 py-1 font-mono text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
-          >
-            <Search className="h-3 w-3" />
-            <span>Jump</span>
-            <kbd className="rounded bg-surface-raised px-1 text-[10px]">Ctrl+K</kbd>
-          </button>
-          <button
-            type="button"
-            onClick={() => setLearnMode((v) => !v)}
-            aria-pressed={learnMode}
-            title="Toggle plain-English learning callouts"
-            className={`inline-flex cursor-pointer items-center gap-1 rounded border px-2 py-1 font-mono text-[11px] transition-colors ${
-              learnMode
-                ? "border-primary/60 bg-primary/15 text-primary"
-                : "border-border bg-card text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Lightbulb className="h-3.5 w-3.5" />
-            Learn {learnMode ? "ON" : "OFF"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSizerOpen(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-foreground hover:border-primary"
-          >
-            <Calculator className="h-3.5 w-3.5 text-primary" />
-            Position Sizer
-          </button>
-          <button
-            type="button"
-            onClick={() => openStep(0)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-primary/60 bg-primary/15 px-2.5 py-1 font-mono text-[11px] font-medium text-primary hover:bg-primary/25"
-          >
-            <Compass className="h-3.5 w-3.5" />
-            Product Tour
-          </button>
-          <button
-            type="button"
-            onClick={() => setMethodOpen(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
-          >
-            <BookOpenCheck className="h-3.5 w-3.5" />
-            Methodology
-          </button>
-          {hasSessionEdits ? (
-            <button
-              type="button"
-              onClick={handleResetSession}
-              className="inline-flex cursor-pointer items-center gap-1 rounded border border-border px-2 py-1 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <RotateCcw className="h-3 w-3" />
-              Reset Session
-            </button>
-          ) : null}
-          <label htmlFor="palette-select" className="sr-only">
-            Color theme palette
-          </label>
+
+        {/* Compact Account Switcher (replaces 3 tall stacked cards — UX-02) */}
+        <div className="mb-5 space-y-1.5 rounded border border-border bg-surface-raised p-2.5">
+          <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            <label htmlFor={switcherId}>Account</label>
+            <span className="rounded bg-card px-1.5 py-0.5 text-[9px] text-primary">
+              SAMPLE · {activePersona.meta.account.currency}
+            </span>
+          </div>
           <select
-            id="palette-select"
-            name="palette-select"
-            value={palette}
-            onChange={(e) => setPalette(e.target.value as PaletteId)}
-            className="rounded border border-border bg-card px-2 py-1 font-mono text-[11px] text-foreground"
+            id={switcherId}
+            value={activePersonaId}
+            onChange={(e) => selectPersona(e.target.value)}
+            className="w-full rounded border border-input bg-background px-2 py-1.5 text-xs font-semibold text-foreground"
           >
-            {PALETTES.map((p) => (
-              <option key={p.id} value={p.id}>
-                Theme: {p.label}
+            {rawBundles.map((b) => (
+              <option key={b.meta.id} value={b.meta.id}>
+                {b.meta.account.name} ({b.meta.name.split(" ")[0]})
               </option>
             ))}
           </select>
+          <div className="flex items-baseline justify-between pt-0.5">
+            <span className="text-[11px] text-muted-foreground">
+              {activePersona.meta.role}
+            </span>
+            <span className="font-mono text-xs font-semibold tnum">
+              {fmtCurrency(activeEquity, activePersona.meta.account.currency)}
+            </span>
+          </div>
         </div>
-      </header>
 
-      <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col md:flex-row">
-        {/* Left Sidebar Shell */}
-        <aside className="w-full shrink-0 border-b border-border bg-card p-4 md:w-64 md:border-b-0 md:border-r">
-          <div className="mb-5 flex items-center gap-2">
-            <Activity className="h-5 w-5 text-primary" />
-            <div>
-              <div className="text-base font-semibold leading-none tracking-tight">
-                DeltaBench
-              </div>
-              <div className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                Trading &amp; Portfolio Terminal
-              </div>
+        {/* Task-Grouped Navigation (UX-02 & UX-14 aria-current) */}
+        <nav aria-label={mobile ? "Mobile navigation" : "Primary navigation"} className="space-y-4">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.title} className="space-y-1">
+            <div className="px-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              {group.title}
             </div>
-          </div>
-
-          {/* Account Workspace Switcher */}
-          <div className="mb-5 space-y-1.5">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-              Account Workspace
-            </div>
-            <div className="space-y-1.5">
-              {rawBundles.map((b) => {
-                const selected = b.meta.id === activePersonaId;
-                return (
-                  <button
-                    key={b.meta.id}
-                    type="button"
-                    onClick={() => {
-                      setActivePersonaId(b.meta.id);
-                      setReceipts(null);
-                    }}
-                    className={`w-full cursor-pointer rounded border px-2.5 py-2 text-left transition-colors ${
-                      selected
-                        ? "border-primary bg-primary/10"
-                        : "border-border bg-surface-raised hover:border-muted-foreground"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-semibold text-foreground">
-                        {b.meta.account.name}
-                      </span>
-                      <span className="font-mono text-[10px] text-muted-foreground">
-                        {b.meta.account.currency}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-muted-foreground">
-                      {b.meta.name} · {b.meta.role}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Navigation */}
-          <nav aria-label="Primary navigation" className="space-y-1">
-            <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-              Workspace
-            </div>
-            {NAV_ITEMS.map((item) => {
+            {group.items.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id)}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => navigate(item.id)}
                   className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2.5 py-2 text-left text-sm transition-colors ${
                     active
                       ? "bg-primary/15 font-medium text-primary"
@@ -427,12 +514,12 @@ export function App() {
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <Icon className="h-4 w-4 shrink-0" />
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{item.label}</span>
                   </span>
                   {item.id === "journal" && unjournaledCount > 0 ? (
                     <span
-                      title={`${unjournaledCount} unjournaled trades waiting for debrief`}
+                      title={`${unjournaledCount} unjournaled trades waiting for review`}
                       className="rounded-full bg-warning/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning tnum"
                     >
                       {unjournaledCount}
@@ -441,39 +528,196 @@ export function App() {
                 </button>
               );
             })}
-          </nav>
+          </div>
+        ))}
+      </nav>
 
-          {/* Active Account Summary & Local Privacy Status */}
-          <div className="mt-6 space-y-2.5 rounded border border-border bg-surface-raised p-3">
-            <div className="flex items-center justify-between font-mono text-[10px] uppercase text-muted-foreground">
-              <span>Account Equity</span>
-              <span className="text-up">LIVE</span>
-            </div>
-            <div className="font-mono text-base font-semibold tnum">
-              {fmtCurrency(activeEquity, activePersona.meta.account.currency)}
-            </div>
-            <div className="flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
-              <Shield className="h-3 w-3 shrink-0 text-primary" />
-              <span>Local browser compute · Zero upload</span>
-            </div>
+      {/* Subtle Local Privacy Note */}
+      <div className="mt-6 flex items-center gap-1.5 border-t border-border pt-3 font-mono text-[10px] text-muted-foreground">
+        <Shield className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <span>Local browser compute · Zero upload</span>
+      </div>
+    </>
+    );
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded focus:bg-primary focus:px-3 focus:py-1.5 focus:text-xs focus:font-medium focus:text-primary-foreground"
+      >
+        Skip to main content
+      </a>
+
+      {/* Calm, De-cluttered Global Header (UX-01 & UX-15) */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border bg-surface-raised px-3 py-2 text-xs md:px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen((v) => !v)}
+            className="inline-flex cursor-pointer items-center justify-center rounded border border-border bg-card p-1.5 text-foreground md:hidden"
+          >
+            {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
+          <span
+            className="h-2 w-2 shrink-0 rounded-full bg-primary"
+            aria-hidden="true"
+          />
+          <span className="truncate font-mono text-[11px] text-muted-foreground">
+            Live demo · sample data · not investment advice · changes aren&apos;t saved
+          </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCmdOpen(true)}
+            title="Quick jump (Ctrl+K)"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2 py-1 font-mono text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
+          >
+            <Search className="h-3 w-3" aria-hidden="true" />
+            <span className="hidden sm:inline">Jump</span>
+            <kbd className="hidden rounded bg-surface-raised px-1 text-[10px] sm:inline">
+              Ctrl+K
+            </kbd>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSizerOpen(true)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-foreground hover:border-primary"
+          >
+            <Calculator className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+            <span className="hidden sm:inline">Position Sizer</span>
+          </button>
+
+          {/* Consolidated Display & Help Menu (replaces 5 top-bar utility buttons — UX-01) */}
+          <div ref={menuRef} className="relative">
             <button
               type="button"
-              onClick={() => setSizerOpen(true)}
-              className="w-full cursor-pointer rounded border border-border bg-card px-2 py-1.5 text-center font-mono text-[11px] text-foreground hover:border-primary"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-foreground hover:border-primary"
             >
-              Open Position Sizer
+              <Settings2 className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>Display &amp; Help</span>
+              <ChevronDown className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
             </button>
+
+            {menuOpen ? (
+              <div
+                role="menu"
+                aria-label="Display and help options"
+                className="absolute right-0 mt-1.5 w-60 space-y-2 rounded border border-border bg-popover p-2.5 shadow-2xl"
+              >
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={learnMode}
+                  onClick={() => setLearnMode((v) => !v)}
+                  className="flex w-full cursor-pointer items-center justify-between rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
+                >
+                  <span className="flex items-center gap-2">
+                    <Lightbulb className="h-3.5 w-3.5 text-primary" />
+                    Learn hints
+                  </span>
+                  <span className="font-mono text-[10px] text-primary">
+                    {learnMode ? "ON" : "OFF"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    openStep(0);
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
+                >
+                  <Compass className="h-3.5 w-3.5 text-primary" />
+                  4-Step Workflow Tour
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setMethodOpen(true);
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
+                >
+                  <BookOpenCheck className="h-3.5 w-3.5 text-muted-foreground" />
+                  Calculation Methodology
+                </button>
+
+                <div className="border-t border-border pt-2">
+                  <label
+                    htmlFor="palette-select"
+                    className="mb-1 block px-2 font-mono text-[10px] uppercase text-muted-foreground"
+                  >
+                    Theme Palette
+                  </label>
+                  <select
+                    id="palette-select"
+                    value={palette}
+                    onChange={(e) => setPalette(e.target.value as PaletteId)}
+                    className="w-full rounded border border-input bg-background px-2 py-1 font-mono text-xs text-foreground"
+                  >
+                    {PALETTES.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {hasSessionEdits ? (
+                  <div className="border-t border-border pt-2">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleResetSession}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-warning hover:bg-warning/10"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset All Session Edits
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
+        </div>
+      </header>
+
+      {/* Mobile Slide-Down Navigation Drawer (UX-15) */}
+      {mobileNavOpen ? (
+        <div className="border-b border-border bg-card p-4 md:hidden">
+          {renderSidebar(true)}
+        </div>
+      ) : null}
+
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1">
+        {/* Desktop Left Sidebar */}
+        <aside className="hidden w-60 shrink-0 border-r border-border bg-card p-4 md:block">
+          {renderSidebar(false)}
         </aside>
 
         {/* Main Content */}
-        <main className="min-w-0 flex-1 p-4 md:p-6">
+        <main id="main-content" className="min-w-0 flex-1 p-4 md:p-6">
           {activeTab === "dashboard" ? (
             <DashboardView
               key={activePersona.meta.id}
               persona={activePersona}
               palette={palette}
               learnMode={learnMode}
+              unjournaledCount={unjournaledCount}
               sessionPlan={activeSessionPlan}
               onSessionPlanChange={(next) =>
                 setSessionPlans((prev) => ({
@@ -482,7 +726,7 @@ export function App() {
                 }))
               }
               onOpenSizer={() => setSizerOpen(true)}
-              onNavigate={setActiveTab}
+              onNavigate={navigate}
               onInspectReceipts={setReceipts}
             />
           ) : activeTab === "portfolio" ? (
@@ -491,6 +735,17 @@ export function App() {
               persona={activePersona}
               palette={palette}
               learnMode={learnMode}
+              activeTab={portfolioSubTab}
+              onTabChange={(sub) => navigate("portfolio", sub)}
+              customWatchlist={customWatchlist}
+              onCustomWatchlistChange={setCustomWatchlist}
+              altAssets={altsByPersona[activePersona.meta.id] ?? INITIAL_ALT_ASSETS}
+              onAltAssetsChange={(next) =>
+                setAltsByPersona((prev) => ({
+                  ...prev,
+                  [activePersona.meta.id]: next,
+                }))
+              }
             />
           ) : activeTab === "trades" ? (
             <TradesView
@@ -502,9 +757,34 @@ export function App() {
               key={activePersona.meta.id}
               persona={activePersona}
               learnMode={learnMode}
+              draftsByKey={journalDrafts}
+              onDraftChange={(key, draft) =>
+                setJournalDrafts((prev) => ({ ...prev, [key]: draft }))
+              }
+              onClearDraft={(key) =>
+                setJournalDrafts((prev) => {
+                  const next = { ...prev };
+                  delete next[key];
+                  return next;
+                })
+              }
+              setups={
+                playbookByPersona[activePersona.meta.id] ??
+                defaultSetupsForPersona(activePersona.meta.id)
+              }
+              onAddSetup={(setup) =>
+                setPlaybookByPersona((prev) => ({
+                  ...prev,
+                  [activePersona.meta.id]: [
+                    ...(prev[activePersona.meta.id] ??
+                      defaultSetupsForPersona(activePersona.meta.id)),
+                    setup,
+                  ],
+                }))
+              }
               onAddNote={handleAddJournalNote}
               onInspectReceipts={setReceipts}
-              onNavigate={setActiveTab}
+              onNavigate={navigate}
             />
           ) : activeTab === "report" ? (
             <HabitReportView
@@ -519,7 +799,7 @@ export function App() {
               persona={activePersona}
               learnMode={learnMode}
               onCommitFills={handleCommitFills}
-              onNavigate={setActiveTab}
+              onNavigate={navigate}
             />
           ) : (
             <BacktestView
@@ -527,6 +807,13 @@ export function App() {
               persona={activePersona}
               palette={palette}
               learnMode={learnMode}
+              baseline={backtestBaselines[activePersona.meta.id] ?? null}
+              onBaselineChange={(next) =>
+                setBacktestBaselines((prev) => ({
+                  ...prev,
+                  [activePersona.meta.id]: next,
+                }))
+              }
             />
           )}
         </main>

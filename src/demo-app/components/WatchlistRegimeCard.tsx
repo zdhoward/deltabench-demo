@@ -142,19 +142,24 @@ function RegimeSparkline({ asset }: { asset: WatchlistAssetRegime }) {
 export function WatchlistRegimeCard({
   compact = false,
   learnMode = false,
-  onOpenPortfolio,
+  customSpecs = [],
+  onCustomSpecsChange,
+  onOpenWatchlist,
+  onOpenRebalancer,
 }: {
   compact?: boolean;
   learnMode?: boolean;
-  onOpenPortfolio?: () => void;
+  customSpecs?: { symbol: string; name: string; group: WatchlistGroup }[];
+  onCustomSpecsChange?: (
+    next: { symbol: string; name: string; group: WatchlistGroup }[],
+  ) => void;
+  onOpenWatchlist?: () => void;
+  onOpenRebalancer?: () => void;
 }) {
   const [group, setGroup] = useState<"all" | WatchlistGroup>("all");
   const [shortPeriod, setShortPeriod] = useState(20);
   const [longPeriod, setLongPeriod] = useState(50);
   const [ratioPairId, setRatioPairId] = useState<string>("GLD/SPY");
-  const [customSpecs, setCustomSpecs] = useState<
-    { symbol: string; name: string; group: WatchlistGroup }[]
-  >([]);
   const [newTicker, setNewTicker] = useState("");
   const [newGroup, setNewGroup] = useState<WatchlistGroup>("metals");
 
@@ -197,8 +202,8 @@ export function WatchlistRegimeCard({
       setNewTicker("");
       return;
     }
-    setCustomSpecs((prev) => [
-      ...prev,
+    onCustomSpecsChange?.([
+      ...customSpecs,
       { symbol: cleaned, name: `${cleaned} Watchlist`, group: newGroup },
     ]);
     setNewTicker("");
@@ -224,15 +229,26 @@ export function WatchlistRegimeCard({
               {shortPeriod}d / {longPeriod}d SMA · Synthetic EOD
             </span>
           </div>
-          {onOpenPortfolio ? (
-            <button
-              type="button"
-              onClick={onOpenPortfolio}
-              className="cursor-pointer font-mono text-xs text-primary hover:underline"
-            >
-              Configure &amp; Rebalance Studio →
-            </button>
-          ) : null}
+          <div className="flex items-center gap-3">
+            {onOpenWatchlist ? (
+              <button
+                type="button"
+                onClick={onOpenWatchlist}
+                className="cursor-pointer font-mono text-xs text-primary hover:underline"
+              >
+                Open Watchlist →
+              </button>
+            ) : null}
+            {onOpenRebalancer ? (
+              <button
+                type="button"
+                onClick={onOpenRebalancer}
+                className="cursor-pointer font-mono text-xs text-muted-foreground hover:text-primary hover:underline"
+              >
+                Rebalancer →
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -396,7 +412,19 @@ export function WatchlistRegimeCard({
           </div>
 
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_250px] lg:items-center">
-            <RatioChartSvg ratio={ratioRegime} />
+            <div className="space-y-1">
+              <RatioChartSvg ratio={ratioRegime} />
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground">
+                <span>
+                  <span className="text-foreground/70">— Ratio</span> ·{" "}
+                  <span className={ratioRegime.regime === "above" ? "text-up" : "text-down"}>
+                    ━ {shortPeriod}d SMA
+                  </span>{" "}
+                  · <span className="text-warning">╌ {longPeriod}d SMA</span>
+                </span>
+                <span>Last 90 synthetic EOD sessions</span>
+              </div>
+            </div>
             <div className="space-y-2 font-mono text-xs">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Current Ratio</span>
@@ -493,8 +521,8 @@ export function WatchlistRegimeCard({
                     <button
                       type="button"
                       onClick={() =>
-                        setCustomSpecs((prev) =>
-                          prev.filter((s) => s.symbol !== a.symbol),
+                        onCustomSpecsChange?.(
+                          customSpecs.filter((s) => s.symbol !== a.symbol),
                         )
                       }
                       aria-label={`Remove ${a.symbol}`}

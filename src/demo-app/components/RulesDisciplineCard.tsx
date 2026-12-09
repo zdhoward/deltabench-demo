@@ -142,11 +142,14 @@ export function RulesDisciplineCard({
   return (
     <div className="space-y-4 rounded border border-border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Award className="h-4 w-4 text-primary" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Award className="h-4 w-4 text-primary" aria-hidden="true" />
           <h2 className="text-base font-semibold">
-            Personal Trading Rules &amp; Discipline Rank
+            Historical Rule Replay &amp; Discipline Rank
           </h2>
+          <span className="rounded bg-surface-raised px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+            Hypothetical replay · separate from daily plan
+          </span>
         </div>
         <div className="flex items-center gap-2 font-mono text-xs">
           <span className="rounded border border-primary/50 bg-primary/15 px-2.5 py-0.5 font-semibold text-primary">

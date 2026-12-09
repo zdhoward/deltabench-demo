@@ -271,20 +271,25 @@ export function TradesView({
               return (
                 <tr
                   key={t.id}
-                  onClick={() =>
-                    onInspectReceipts({
-                      title: `${t.instrument} (${t.direction.toUpperCase()} ${t.qty})`,
-                      subtitle: `Trade receipt for ${localDate} · FIFO position ${t.positionId}`,
-                      tradeIds: [t.id],
-                    })
-                  }
-                  className="cursor-pointer border-t border-border hover:bg-accent/50"
+                  className="border-t border-border hover:bg-accent/40"
                 >
                   <td className="px-3 py-2 font-mono text-muted-foreground tnum">
                     {localDate}
                   </td>
                   <td className="px-3 py-2 font-mono font-medium">
-                    <span>{t.instrument}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onInspectReceipts({
+                          title: `${t.instrument} (${t.direction.toUpperCase()} ${t.qty})`,
+                          subtitle: `Trade receipt for ${localDate} · FIFO position ${t.positionId}`,
+                          tradeIds: [t.id],
+                        })
+                      }
+                      className="cursor-pointer text-left text-primary hover:underline"
+                    >
+                      {t.instrument}
+                    </button>
                     {inst ? (
                       <span className="ml-1.5 rounded bg-surface-raised px-1 py-0.5 text-[10px] uppercase text-muted-foreground">
                         {inst.assetClass}

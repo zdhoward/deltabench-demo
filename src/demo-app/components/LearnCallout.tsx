@@ -1,4 +1,5 @@
-import { Lightbulb } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, ChevronRight, Lightbulb } from "lucide-react";
 
 export function LearnCallout({
   show,
@@ -9,14 +10,35 @@ export function LearnCallout({
   title: string;
   body: string;
 }) {
+  const [expanded, setExpanded] = useState(false);
   if (!show) return null;
+
   return (
-    <div className="flex items-start gap-2 rounded border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
-      <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-      <div className="leading-relaxed text-muted-foreground">
-        <span className="font-semibold text-foreground">{title}: </span>
-        {body}
-      </div>
+    <div className="rounded border border-primary/25 bg-primary/5 px-3 py-1.5 text-xs">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((e) => !e)}
+        className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+      >
+        <span className="flex items-center gap-1.5 font-medium text-foreground">
+          <Lightbulb className="h-3.5 w-3.5 shrink-0 text-primary" />
+          <span>{title}</span>
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-primary">
+          {expanded ? "Hide" : "Explain"}
+          {expanded ? (
+            <ChevronDown className="h-3 w-3" />
+          ) : (
+            <ChevronRight className="h-3 w-3" />
+          )}
+        </span>
+      </button>
+      {expanded ? (
+        <p className="mt-1.5 pl-5 leading-relaxed text-muted-foreground">
+          {body}
+        </p>
+      ) : null}
     </div>
   );
 }

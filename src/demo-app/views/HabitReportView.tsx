@@ -273,84 +273,76 @@ export function HabitReportView({
         onInspectReceipts={onInspectReceipts}
       />
 
-      {/* AI Coaching Summary & Live Numeric Claim Audit */}
-      <div className="rounded border border-border bg-card p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      {/* AI Coaching Summary (Raw Context Pack & Guardrail Demo Disclosed — UX-07 & UX-11) */}
+      <div className="space-y-3 rounded border border-border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             {guardrailDemo.validation.valid ? (
-              <ShieldCheck className="h-4 w-4 text-up" />
+              <ShieldCheck className="h-4 w-4 text-up" aria-hidden="true" />
             ) : (
-              <ShieldAlert className="h-4 w-4 text-down" />
+              <ShieldAlert className="h-4 w-4 text-down" aria-hidden="true" />
             )}
-            <h2 className="text-base font-semibold">
-              AI Coaching Summary · Numeric Claim Audit
-            </h2>
+            <h2 className="text-base font-semibold">AI Coaching Summary</h2>
           </div>
-          <button
-            type="button"
-            onClick={() => setInjectHallucination((v) => !v)}
-            className={`cursor-pointer rounded border px-3 py-1 font-mono text-xs font-medium transition-colors ${
-              injectHallucination
-                ? "border-up bg-up/15 text-up"
-                : "border-down/60 bg-down/10 text-down hover:bg-down/20"
-            }`}
-          >
-            {injectHallucination
-              ? "Restore Verified Summary"
-              : "Simulate Bad AI Output (Test Guardrail)"}
-          </button>
+          {guardrailDemo.validation.valid ? (
+            <span className="inline-flex items-center gap-1 rounded bg-up/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-up">
+              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+              {guardrailDemo.validation.checkedCount} numeric claims matched source values
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded bg-down/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-down">
+              <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+              REJECTED BY VALIDATOR ({guardrailDemo.validation.violations.length} ungrounded)
+            </span>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <div className="space-y-1.5 rounded border border-border bg-surface-raised p-3">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-              1. Deterministic Context Pack (SQL / Engine Output → Allowlist)
+        <p className="rounded border border-border bg-surface-raised p-3 text-sm leading-relaxed text-foreground">
+          {guardrailDemo.activeText}
+        </p>
+
+        {!guardrailDemo.validation.valid ? (
+          <div className="space-y-1 rounded border border-down/50 bg-down/15 p-2.5 font-mono text-xs text-down">
+            <div className="font-semibold">
+              Blocked before display — ungrounded numeric claims detected:
             </div>
-            <pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-foreground/90">
+            {guardrailDemo.validation.violations.map((v, i) => (
+              <div key={i} className="text-[11px]">
+                • {v.reason}
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        <details className="rounded border border-border bg-surface-raised p-3">
+          <summary className="flex cursor-pointer items-center justify-between gap-2 font-mono text-xs text-muted-foreground hover:text-foreground">
+            <span>Technical Audit: Inspect Context Pack JSON &amp; Test Guardrail</span>
+            <span className="text-[10px]">Optional inspection</span>
+          </summary>
+          <div className="mt-3 space-y-3 border-t border-border pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[11px] text-muted-foreground">
+                Every numeric figure in the narrative is checked against this deterministic allowlist:
+              </span>
+              <button
+                type="button"
+                onClick={() => setInjectHallucination((v) => !v)}
+                className={`cursor-pointer rounded border px-3 py-1 font-mono text-xs font-medium transition-colors ${
+                  injectHallucination
+                    ? "border-up bg-up/15 text-up"
+                    : "border-down/60 bg-down/10 text-down hover:bg-down/20"
+                }`}
+              >
+                {injectHallucination
+                  ? "Restore Verified Summary"
+                  : "Simulate Bad AI Output (Test Guardrail)"}
+              </button>
+            </div>
+            <pre className="overflow-x-auto rounded border border-border bg-background p-2.5 font-mono text-[11px] leading-relaxed text-foreground/90">
               {JSON.stringify(guardrailDemo.pack, null, 2)}
             </pre>
           </div>
-
-          <div className="flex flex-col justify-between space-y-3 rounded border border-border bg-surface-raised p-3">
-            <div className="space-y-1.5">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                2. LLM Narrative Output → Live validateNumericClaims() Gate
-              </div>
-              <p className="rounded border border-border bg-background p-3 text-xs leading-relaxed text-foreground">
-                {guardrailDemo.activeText}
-              </p>
-            </div>
-
-            {guardrailDemo.validation.valid ? (
-              <div className="flex items-start gap-2 rounded border border-up/40 bg-up/10 p-2.5 font-mono text-xs text-up">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                <div>
-                  <div className="font-semibold">
-                    VERIFIED · {guardrailDemo.validation.checkedCount} numeric
-                    claims matched allowlist
-                  </div>
-                  <div className="text-[11px] opacity-90">
-                    Invariant #1 satisfied: the LLM never computes numbers; every
-                    figure traces to the deterministic context pack.
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-1.5 rounded border border-down/50 bg-down/15 p-2.5 font-mono text-xs text-down">
-                <div className="flex items-center gap-1.5 font-semibold">
-                  <ShieldAlert className="h-4 w-4 shrink-0" />
-                  REJECTED BY VALIDATOR · {guardrailDemo.validation.violations.length}{" "}
-                  ungrounded claim(s) blocked before render
-                </div>
-                {guardrailDemo.validation.violations.map((v, i) => (
-                  <div key={i} className="text-[11px]">
-                    • {v.reason}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        </details>
       </div>
 
       {/* Top Heuristic Summary Row */}
@@ -509,14 +501,7 @@ export function HabitReportView({
               {mistakes.map((row) => (
                 <tr
                   key={row.tag}
-                  onClick={() =>
-                    onInspectReceipts({
-                      title: `Mistake Tag: ${row.tag}`,
-                      subtitle: `${row.occurrences} source trades · total impact ${fmtCurrency(row.totalCost, currency, { signed: true })}`,
-                      tradeIds: tradeIdsForTag(row.tag),
-                    })
-                  }
-                  className="cursor-pointer border-t border-border hover:bg-accent/50"
+                  className="border-t border-border hover:bg-accent/40"
                 >
                   <td className="py-2 pr-3 font-mono font-medium text-down">
                     {row.tag}
@@ -549,10 +534,20 @@ export function HabitReportView({
                       : "—"}
                   </td>
                   <td className="py-2 text-right">
-                    <span className="inline-flex items-center gap-1 rounded border border-border bg-surface-raised px-2 py-0.5 font-mono text-[11px] text-primary">
-                      <FileCheck2 className="h-3 w-3" />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onInspectReceipts({
+                          title: `Mistake Tag: ${row.tag}`,
+                          subtitle: `${row.occurrences} source trades · total impact ${fmtCurrency(row.totalCost, currency, { signed: true })}`,
+                          tradeIds: tradeIdsForTag(row.tag),
+                        })
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-surface-raised px-2 py-0.5 font-mono text-[11px] text-primary hover:border-primary"
+                    >
+                      <FileCheck2 className="h-3 w-3" aria-hidden="true" />
                       Inspect ({row.occurrences})
-                    </span>
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -589,27 +584,28 @@ export function HabitReportView({
                   return (
                     <tr
                       key={cell.tag}
-                      onClick={() =>
-                        onInspectReceipts({
-                          title: `Tag Performance: ${cell.tag}`,
-                          subtitle: `${cell.n} closed trades · win rate ${pct(cell.stats.winRate)} · net ${fmtCurrency(cell.stats.netPnl, currency, { signed: true })}`,
-                          tradeIds: tradeIdsForTag(cell.tag),
-                        })
-                      }
-                      className="cursor-pointer border-t border-border hover:bg-accent/50"
+                      className="border-t border-border hover:bg-accent/40"
                     >
                       <td className="py-1.5 pr-3 font-mono font-medium">
-                        <span
-                          className={
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onInspectReceipts({
+                              title: `Tag Performance: ${cell.tag}`,
+                              subtitle: `${cell.n} closed trades · win rate ${pct(cell.stats.winRate)} · net ${fmtCurrency(cell.stats.netPnl, currency, { signed: true })}`,
+                              tradeIds: tradeIdsForTag(cell.tag),
+                            })
+                          }
+                          className={`cursor-pointer hover:underline ${
                             fam === "mistake"
                               ? "text-down"
                               : fam === "discipline"
                                 ? "text-up"
                                 : "text-foreground"
-                          }
+                          }`}
                         >
                           {cell.tag}
-                        </span>
+                        </button>
                         {cell.lowSampleBadge ? (
                           <span className="ml-2 rounded bg-warning/15 px-1 py-0.5 text-[10px] text-warning">
                             low sample

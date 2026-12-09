@@ -446,7 +446,9 @@ export function computePersonaState(
       const linkedTrade = findLinkedTrade(entry);
       const tradeId = linkedTrade?.id ?? null;
       if (tradeId !== null) {
-        convictionByTrade.set(tradeId, entry.conviction);
+        if (entry.conviction !== null) {
+          convictionByTrade.set(tradeId, entry.conviction);
+        }
         const existingTags = tradeTags.get(tradeId) ?? [];
         for (const tag of entry.tags) {
           tagAssociations.push({ tradeId, tag, source: "journal" });
