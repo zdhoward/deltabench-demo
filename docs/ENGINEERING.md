@@ -1,6 +1,6 @@
 # DeltaBench: a trading journal that does its own math
 
-**Live demo:** https://deltabench-demo.pages.dev · **Walkthrough:** [90-second silent screen recording](https://deltabench-demo.pages.dev/walkthrough.mp4)
+**Live demo:** https://deltabench.zachtech.ca · **Walkthrough:** [90-second silent screen recording](https://deltabench.zachtech.ca/walkthrough.mp4)
 
 ## The problem
 

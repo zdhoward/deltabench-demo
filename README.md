@@ -1,8 +1,8 @@
 # DeltaBench — Trading Journal, Behavioral Analytics & Portfolio Terminal
 
-**Live App:** [https://deltabench-demo.pages.dev](https://deltabench-demo.pages.dev)
+**Live App:** [https://deltabench.zachtech.ca](https://deltabench.zachtech.ca)
 
-**Walkthrough:** [90-second video](https://deltabench-demo.pages.dev/walkthrough.mp4) · **How it's built:** [engineering write-up](docs/ENGINEERING.md)
+**Walkthrough:** [90-second video](https://deltabench.zachtech.ca/walkthrough.mp4) · **How it's built:** [engineering write-up](docs/ENGINEERING.md)
 
 DeltaBench is an all-in-one trading journal, behavioral analytics engine, strategy validation workbench, and flexible long-term portfolio manager built for both active power users and newer traders learning disciplined habits. Every calculation runs deterministically in the browser using DeltaBench's pure TypeScript engines with **47 test files (453 unit tests)** and zero runtime backend calls.
 

@@ -1,0 +1,7 @@
+// Custom-domain front for the Pages demo. Deploy once: npx wrangler@4 deploy (from this folder).
+{
+  "name": "deltabench-domain",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "deltabench.zachtech.ca", "custom_domain": true }]
+}
