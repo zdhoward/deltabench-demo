@@ -6,7 +6,9 @@ import {
   BookOpenCheck,
   Calculator,
   ChevronDown,
+  CirclePlay,
   Compass,
+  FileText,
   FileUp,
   FlaskConical,
   LayoutDashboard,
@@ -679,6 +681,30 @@ export function App() {
                   <BookOpenCheck className="h-3.5 w-3.5 text-muted-foreground" />
                   Calculation Methodology
                 </button>
+
+                <a
+                  role="menuitem"
+                  href="/walkthrough.mp4"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
+                >
+                  <CirclePlay className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  90-Second Walkthrough Video
+                </a>
+
+                <a
+                  role="menuitem"
+                  href="https://github.com/zdhoward/deltabench-demo/blob/main/docs/ENGINEERING.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
+                >
+                  <FileText className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  How It&apos;s Built (Write-Up)
+                </a>
 
                 <div className="border-t border-border pt-2">
                   <label
