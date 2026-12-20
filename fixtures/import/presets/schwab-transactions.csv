@@ -1,0 +1,6 @@
+"Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Amount"
+"01/15/2025","Buy","ZZTA","ZETA TEST CORP","100","$42.10","$0.00","-$4,210.00"
+"01/17/2025","Sell","ZZTA","ZETA TEST CORP","100","$43.55","$0.03","$4,354.97"
+"01/21/2025","Sell Short","QQXB","QUUX BETA INC","50","$18.20","$0.00","$910.00"
+"01/22/2025","Buy to Cover","QQXB","QUUX BETA INC","50","$17.65","$0.00","-$882.50"
+"01/23/2025","Qualified Dividend","ZZTA","ZETA TEST CORP","","","","$12.00"

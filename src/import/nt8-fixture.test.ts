@@ -44,7 +44,7 @@ const cents = (n: number) => Math.round(n * 100);
 
 describe("NT8 fixture (D7)", () => {
   it("stages through the NT8 adapter with 0 invalid rows", () => {
-    const header = csv.split("\n")[0]!.split(",");
+    const header = csv.split(/\r?\n/)[0]!.split(",");
     expect(new Set(header)).toEqual(
       new Set(Object.values(ninjaTrader8Mapping().columns)),);
 

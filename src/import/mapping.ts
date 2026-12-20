@@ -4,7 +4,7 @@ import { canonicalSymbol } from "../domain/instruments.js";
 import {
   parseCsv,
   parseJson,
-  detectHeader,
+  locateTable,
   normalizeNumber,
   parseDate,
   normalizeSide,
@@ -15,6 +15,18 @@ import { zonedWallTimeToUtc } from "./zone.js";
  * DIVE4 §2 — mapping + staged import.
  * Targets, transforms, auto-guess, staging with quarantine, dedup keys,
  * profile header-signature matching.
+ *
+ * Transforms (target -> spec): qty "abs" reads a signed quantity, stores
+ * its absolute value and quarantines a row whose sign contradicts its
+ * side; side "qty-sign" derives the side from the quantity's sign
+ * (negative = sell) for platforms with no side column; commission/fees
+ * "abs" store magnitudes of costs written as negatives. An unknown spec
+ * quarantines the row. `table` locates the header and section in a
+ * multi-section file (parser locateTable). `skipRows` drops non-trade
+ * rows (a rule matches when every `empty` column is blank, or when
+ * `column` equals one of `equals`, case-insensitive); skipped rows are
+ * COUNTED in skippedRows, never silently lost, and are excluded from
+ * the quarantine-rate denominator.
  */
 
 export const MappingSchema = z.object({
@@ -25,6 +37,15 @@ export const MappingSchema = z.object({
   dateFormat: z.object({ dayFirst: z.boolean() }).optional(),
   timezoneOffsetMinutes: z.number().int().default(0),
   timeZone: z.string().optional(), // IANA zone for naive timestamps
+  table: z.object({ headerContains: z.array(z.string()).min(1) }).optional(),
+  skipRows: z
+    .array(
+      z.object({
+        empty: z.array(z.string()).optional(),
+        column: z.string().optional(),
+        equals: z.array(z.string()).optional(),
+      }),)
+    .optional(),
 });
 export type Mapping = z.infer<typeof MappingSchema>;
 
@@ -55,6 +76,8 @@ export interface StagedImport {
   totalRows: number;
   validRows: number;
   invalidRows: number;
+  /** non-trade rows removed by mapping.skipRows (counted, never silent) */
+  skippedRows: number;
   quarantined: { rowIndex: number; reasons: string[]; raw: Record<string, unknown> }[];
   fills: Omit<Fill, "id" | "seq">[];
   /** DIVE4: proceed if >=1 valid and error rate <=10%; else mapping likely wrong */
@@ -126,10 +149,12 @@ export function stageImport(
   content: string,
   mapping: Mapping,
   accountId: string,): StagedImport {
-  const rows: Record<string, unknown>[] =
+  const allRows: Record<string, unknown>[] =
     mapping.format === "csv"
-      ? csvToRecords(content)
+      ? csvToRecords(content, mapping.table)
  : parseJson(content);
+  const rows = allRows.filter((row) => !isSkipped(row, mapping.skipRows));
+  const skippedRows = allRows.length - rows.length;
 
   const staged: StagedRow[] = rows.map((row) => stageRow(row, mapping, accountId));
   const valid = staged.filter((s) => s.valid && s.fill !== null);
@@ -147,9 +172,10 @@ export function stageImport(
   const invalidRows = quarantined.length;
 
   return {
-    totalRows: rows.length,
+    totalRows: allRows.length,
     validRows: valid.length,
     invalidRows,
+    skippedRows,
     quarantined,
     fills,
     canCommit: valid.length > 0 && invalidRows / Math.max(rows.length, 1) <= 0.1,
@@ -161,13 +187,28 @@ export function stageImport(
   };
 }
 
-function csvToRecords(content: string): Record<string, unknown>[] {
-  const rows = parseCsv(content);
-  if (rows.length === 0) return [];
-  const headerIdx = detectHeader(rows);
-  const headers = rows[headerIdx]!;
-  const dataRows = rows.slice(headerIdx + 1);
-  return dataRows.map((r) => {
+function isSkipped(
+  row: Record<string, unknown>,
+  rules: Mapping["skipRows"],): boolean {
+  if (!rules) return false;
+  const cell = (c: string) => String(getCell(row, c) ?? "").trim();
+  return rules.some((rule) => {
+    const emptyOk = rule.empty ? rule.empty.every((c) => cell(c) === "") : true;
+    const equalsOk =
+      rule.column !== undefined && rule.equals
+        ? rule.equals.some((v) => v.trim().toLowerCase() === cell(rule.column!).toLowerCase())
+ : true;
+    return (rule.empty !== undefined || rule.equals !== undefined) && emptyOk && equalsOk;
+  });
+}
+
+function csvToRecords(
+  content: string,
+  table?: Mapping["table"],): Record<string, unknown>[] {
+  const located = locateTable(parseCsv(content.replace(/^\uFEFF/, "")), table);
+  if (!located) return [];
+  const headers = located.header;
+  return located.data.map((r) => {
     const rec: Record<string, unknown> = {};
     headers.forEach((h, i) => {
       if (h !== "") rec[h] = r[i] ?? "";
@@ -190,22 +231,51 @@ function stageRow(
   const symbolRaw = String(getCell(row, spec["symbol"] ?? "") ?? "").trim();
   if (!symbolRaw) errors.push("missing symbol");
 
-  const sideRaw = String(getCell(row, spec["side"] ?? "") ?? "");
-  const side = normalizeSide(sideRaw);
-  if (!side) errors.push(`unknown side: "${sideRaw}"`);
+  const tf = mapping.transforms ?? {};
+  for (const [target, t] of Object.entries(tf)) {
+    const known =
+      (target === "qty" && t === "abs") ||
+      (target === "side" && t === "qty-sign") ||
+      ((target === "commission" || target === "fees") && t === "abs");
+    if (!known) errors.push(`unknown transform: ${target}="${t}"`);
+  }
 
-  const qty = normalizeNumber(String(getCell(row, spec["qty"] ?? "") ?? ""));
-  if (qty === null || qty <= 0) errors.push(`invalid qty: "${getCell(row, spec["qty"] ?? "") ?? ""}"`);
+  const qtyRaw = String(getCell(row, spec["qty"] ?? "") ?? "");
+  const signedQty = normalizeNumber(qtyRaw);
+  const sideRaw = String(getCell(row, spec["side"] ?? "") ?? "");
+  let side: "buy" | "sell" | null;
+  if (tf["side"] === "qty-sign") {
+    side = signedQty === null || signedQty === 0 ? null : signedQty < 0 ? "sell" : "buy";
+    if (!side) errors.push(`no side from qty sign: "${qtyRaw}"`);
+  } else {
+    side = normalizeSide(sideRaw);
+    if (!side) errors.push(`unknown side: "${sideRaw}"`);
+  }
+
+  const signedInput = tf["qty"] === "abs" || tf["side"] === "qty-sign";
+  const qty = signedInput && signedQty !== null ? Math.abs(signedQty) : signedQty;
+  if (qty === null || qty <= 0) errors.push(`invalid qty: "${qtyRaw}"`);
+  if (
+    tf["qty"] === "abs" &&
+    tf["side"] !== "qty-sign" &&
+    side &&
+    signedQty !== null &&
+    signedQty !== 0 &&
+    (signedQty < 0) !== (side === "sell")) {
+    errors.push(`qty sign contradicts side: "${qtyRaw}" ${side}`);
+  }
 
   const price = normalizeNumber(String(getCell(row, spec["price"] ?? "") ?? ""));
   if (price === null || price <= 0) errors.push(`invalid price: "${getCell(row, spec["price"] ?? "") ?? ""}"`);
 
-  const commission = spec["commission"]
+  const commissionRaw = spec["commission"]
     ? (normalizeNumber(String(getCell(row, spec["commission"]) ?? "0")) ?? 0)
  : 0;
-  const fees = spec["fees"]
+  const feesRaw = spec["fees"]
     ? (normalizeNumber(String(getCell(row, spec["fees"]) ?? "0")) ?? 0)
  : 0;
+  const commission = tf["commission"] === "abs" ? Math.abs(commissionRaw) : commissionRaw;
+  const fees = tf["fees"] === "abs" ? Math.abs(feesRaw) : feesRaw;
   const stopRaw = spec["stop_price"]
     ? normalizeNumber(String(getCell(row, spec["stop_price"]) ?? ""))
  : null;
@@ -228,7 +298,12 @@ function stageRow(
   // path is untouched, so existing callers stay byte-identical.
   const hasExplicitOffset = /(?:[Zz]|[+-]\d{2}:?\d{2})$/.test(tsRaw.trim());
   let ts: Date;
-  if (mapping.timeZone && !hasExplicitOffset) {
+  const zone = dateParsed!.zone;
+  if (zone && "timeZone" in zone) {
+    ts = zonedWallTimeToUtc(dateParsed!.date, zone.timeZone);
+  } else if (zone) {
+    ts = new Date(dateParsed!.date.getTime() - zone.offsetMinutes * 60_000);
+  } else if (mapping.timeZone && !hasExplicitOffset) {
     ts = zonedWallTimeToUtc(dateParsed!.date, mapping.timeZone);
   } else if (mapping.timeZone && hasExplicitOffset) {
     ts = dateParsed!.date;

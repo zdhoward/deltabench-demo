@@ -9,22 +9,25 @@ import {
   autoGuessMapping,
   type Mapping,
 } from "./mapping.js";
-import { parseCsv, detectHeader, parseDate, normalizeSide, normalizeNumber } from "./parser.js";
+import { parseCsv, locateTable, parseDate, normalizeSide, normalizeNumber } from "./parser.js";
 import { InconsistentDatesError } from "./errors.js";
+import { presetTableIn } from "./presets.js";
 
 export interface HeadersAndRows {
   headers: string[];
   rows: Record<string, string>[];
 }
 
-/** Parse CSV text into headers + row records, stripping a UTF-8 BOM. */
+/** Parse CSV text into headers + row records, stripping a UTF-8 BOM.
+ * A file holding a preset's header row anywhere (preamble lines,
+ * several sections) is read at that table; others use detectHeader. */
 export function readCsvHeadersAndRows(content: string): HeadersAndRows {
   const cleaned = content.replace(/^\uFEFF/, "");
   const rows = parseCsv(cleaned);
-  if (rows.length === 0) return { headers: [], rows: [] };
-  const headerIdx = detectHeader(rows);
-  const headers = rows[headerIdx]!.map((h) => h.trim());
-  const dataRows = rows.slice(headerIdx + 1);
+  const located = locateTable(rows, presetTableIn(rows) ?? undefined);
+  if (!located) return { headers: [], rows: [] };
+  const headers = located.header.map((h) => h.trim());
+  const dataRows = located.data;
   return {
     headers,
     rows: dataRows.map((r) => {
@@ -142,7 +145,7 @@ export function detectDateOrder(values: string[]): DateOrder {
   let monthFirst = false;
   let sawSlashDate = false;
   for (const raw of values) {
-    const m = raw.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    const m = raw.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\b/);
     if (!m) continue;
     sawSlashDate = true;
     if (Number(m[1]) > 12) dayFirst = true;

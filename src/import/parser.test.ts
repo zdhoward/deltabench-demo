@@ -33,6 +33,11 @@ describe("parseDate (slash dates)", () => {
     expect(parseDate("10/32/2025 10:00:00")).toBeNull();
   });
 
+  it("parses a date-only slash value as midnight", () => {
+    expect(parseDate("01/15/2025", { dayFirst: false })?.date.toISOString()).toBe(
+      "2025-01-15T00:00:00.000Z",);
+  });
+
   it("parses day-first when forced", () => {
     const parsed = parseDate("13/10/2025 10:00:00", { dayFirst: true });
     expect(parsed?.date.toISOString()).toBe("2025-10-13T10:00:00.000Z");

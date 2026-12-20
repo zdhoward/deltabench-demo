@@ -1,0 +1,15 @@
+Account Statement for 000000000 (individual) since 1/15/25 through 1/22/25
+
+Cash Balance
+DATE,TIME,TYPE,REF #,DESCRIPTION,Misc Fees,Commissions & Fees,AMOUNT,BALANCE
+1/15/25,09:31:02,TRD,="1000000001",BOT +100 ZZTA @42.10,,,"-4,210.00","5,790.00"
+
+Account Trade History
+,Exec Time,Spread,Side,Qty,Pos Effect,Symbol,Exp,Strike,Type,Price,Net Price,Order Type
+,1/15/25 09:31:02,STOCK,BUY,+100,TO OPEN,ZZTA,,,STOCK,42.10,42.10,LMT
+,1/17/25 10:15:00,STOCK,SELL,-100,TO CLOSE,ZZTA,,,STOCK,43.55,43.55,LMT
+,1/21/25 14:30:00,STOCK,SELL,-50,TO OPEN,QQXB,,,STOCK,18.20,18.20,MKT
+,1/22/25 09:35:00,STOCK,BUY,+50,TO CLOSE,QQXB,,,STOCK,17.65,17.65,LMT
+
+Equities
+Symbol,Description,Qty,Trade Price

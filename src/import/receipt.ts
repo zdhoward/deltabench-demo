@@ -44,7 +44,8 @@ export type TimezoneSource = "wizard" | "account-default";
 /** The exact normalization rules applied to this run (MPD §4
  * "normalization rules" + "timezone assumptions"). */
 export interface MappingSnapshot {
-  sourceFormat: "nt8" | "generic";
+  /** "nt8", "generic", or the id of the import preset applied */
+  sourceFormat: string;
   headerSignature: string;
   /** The exact mapping the staging engine used — column mapping,
    * date format, timezone — so one-off wizard imports are as

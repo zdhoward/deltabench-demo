@@ -1,5 +1,25 @@
 /**
  * DIVE4 §1 — file intake: CSV sniffing/parsing + JSON shape handling.
+ *
+ * Dates (parseDate): ISO with Z/offset, epoch s/ms, yyyy-MM-dd,
+ * yyyyMMdd[;HHmmss] (IBKR Flex), yyyy.MM.dd HH:mm[:ss] (MetaTrader),
+ * M/D/Y or D/M/Y with a 4- or 2-digit year (a 2-digit year is always
+ * 20yy — it sits last, so it can never be read as a day or month).
+ * Impossible calendar dates (Feb 30, month 13) return null; nothing is
+ * rolled over. A trailing timezone abbreviation is EXPLICIT source
+ * data and overrides the account timezone: fixed-offset abbreviations
+ * (EST/EDT/CST/CDT/MST/MDT/PST/PDT/UTC/GMT) apply that offset as
+ * written, even if it contradicts the season; the zone abbreviations
+ * ET/CT read the wall time in America/New_York / America/Chicago. Any
+ * other trailing letters make the value unparseable (null), so the row
+ * is quarantined — never guessed.
+ *
+ * Tables (locateTable): a file may carry preamble lines and several
+ * sections. With a locator, the header is the first row holding every
+ * signature cell; the table ends at the first row whose width differs
+ * from the header's (the next section title or header); repeats of the
+ * header row inside the table are dropped. Without a locator the
+ * DIVE4 heuristic (detectHeader) applies to the whole file.
  */
 
 export function sniffDelimiter(content: string): "," | ";" | "\t" {
@@ -58,6 +78,43 @@ export function detectHeader(rows: string[][]): number {
   return 0;
 }
 
+export interface TableLocator {
+  headerContains: readonly string[];
+}
+
+const normCell = (c: string) => c.trim().toLowerCase();
+
+/** The header row holding every signature cell, or -1. */
+export function findHeaderRow(rows: string[][], locator: TableLocator): number {
+  const want = locator.headerContains.map(normCell);
+  return rows.findIndex((r) => {
+    const got = new Set(r.map(normCell));
+    return want.every((w) => got.has(w));
+  });
+}
+
+/** Header + data rows of one table (see module docblock). */
+export function locateTable(
+  rows: string[][],
+  locator?: TableLocator,): { header: string[]; data: string[][] } | null {
+  if (rows.length === 0) return null;
+  if (!locator) {
+    const idx = detectHeader(rows);
+    return { header: rows[idx]!, data: rows.slice(idx + 1) };
+  }
+  const idx = findHeaderRow(rows, locator);
+  if (idx < 0) return null;
+  const header = rows[idx]!;
+  const key = header.map(normCell).join("\u0000");
+  const data: string[][] = [];
+  for (const r of rows.slice(idx + 1)) {
+    if (r.length !== header.length) break;
+    if (r.map(normCell).join("\u0000") === key) continue;
+    data.push(r);
+  }
+  return { header, data };
+}
+
 /** JSON intake: array-of-objects or single root key containing array (DIVE4 §1). */
 export function parseJson(content: string): Record<string, unknown>[] {
   const parsed: unknown = JSON.parse(content);
@@ -88,7 +145,9 @@ export function normalizeNumber(raw: string): number | null {
     negative = true;
     s = s.slice(1, -1);
   }
-  s = s.replace(/[$\s]/g, "");
+  s = s.replace(/^@/, "").replace(/[$€£¥\s]/g, "");
+  if (s.startsWith("+")) s = s.slice(1);
+  if (s === "") return null;
   if (s.startsWith("-")) {
     negative = true;
     s = s.slice(1);
@@ -106,6 +165,28 @@ export function normalizeNumber(raw: string): number | null {
 export interface DateParseResult {
   date: Date;
   ambiguous: boolean; // e.g. D/M vs M/D confusion possible
+  zone?: { offsetMinutes: number } | { timeZone: string };
+}
+
+const ZONE_ABBREVIATIONS: Record<string, { offsetMinutes: number } | { timeZone: string }> = {
+  UTC: { offsetMinutes: 0 },
+  GMT: { offsetMinutes: 0 },
+  EST: { offsetMinutes: -300 },
+  EDT: { offsetMinutes: -240 },
+  CST: { offsetMinutes: -360 },
+  CDT: { offsetMinutes: -300 },
+  MST: { offsetMinutes: -420 },
+  MDT: { offsetMinutes: -360 },
+  PST: { offsetMinutes: -480 },
+  PDT: { offsetMinutes: -420 },
+  ET: { timeZone: "America/New_York" },
+  CT: { timeZone: "America/Chicago" },
+};
+
+function utcDate(y: number, mo: number, d: number, hh: number, mm: number, ss: number): Date | null {
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mm > 59 || ss > 59) return null;
+  const date = new Date(Date.UTC(y, mo - 1, d, hh, mm, ss));
+  return date.getUTCDate() === d && date.getUTCMonth() === mo - 1 ? date : null;
 }
 
 export function parseDate(
@@ -113,6 +194,14 @@ export function parseDate(
   opts: { dayFirst?: boolean } = {},): DateParseResult | null {
   const s = raw.trim();
   if (s === "") return null;
+  const abbr = s.match(/^(.*(?:\d|[AaPp][Mm]))\s+([A-Za-z]{2,4})$/);
+  if (abbr && !/^(AM|PM)$/i.test(abbr[2]!)) {
+    const zone = ZONE_ABBREVIATIONS[abbr[2]!.toUpperCase()];
+    if (!zone || /(?:Z|[+-]\d{2}:?\d{2})$/i.test(abbr[1]!)) return null;
+    const inner = parseDate(abbr[1]!, opts);
+    if (!inner || inner.zone) return null;
+    return { ...inner, zone };
+  }
 
   // Unix epoch s/ms by magnitude (DIVE4)
   if (/^\d{10}$/.test(s)) return { date: new Date(Number(s) * 1000), ambiguous: false };
@@ -127,42 +216,46 @@ export function parseDate(
     }
   }
 
-  // YYYY-MM-DD[ HH:mm[:ss]]
+  // YYYY-MM-DD[ HH:mm[:ss]] and MetaTrader YYYY.MM.DD HH:mm[:ss]
   const ymd = s.match(
-    /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/,);
+    /^(\d{4})([-.])(\d{2})\2(\d{2})(?:[ T;,](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/,);
   if (ymd) {
-    const [, y, m, d, hh, mm, ss] = ymd;
-    return {
-      date: new Date(
-        Date.UTC(+y!, +m! - 1, +d!, +(hh ?? "0"), +(mm ?? "0"), +(ss ?? "0")),),
-      ambiguous: false,
-    };
+    const [, y, , m, d, hh, mm, ss] = ymd;
+    const date = utcDate(+y!, +m!, +d!, +(hh ?? "0"), +(mm ?? "0"), +(ss ?? "0"));
+    return date ? { date, ambiguous: false } : null;
+  }
+
+  // IBKR Flex yyyyMMdd[;HHmmss]
+  const compact = s.match(/^(\d{4})(\d{2})(\d{2})(?:[;, ](\d{2}):?(\d{2}):?(\d{2}))?$/);
+  if (compact) {
+    const [, y, m, d, hh, mm, ss] = compact;
+    const date = utcDate(+y!, +m!, +d!, +(hh ?? "0"), +(mm ?? "0"), +(ss ?? "0"));
+    return date ? { date, ambiguous: false } : null;
   }
 
   // US M/D/YYYY or D/M/YYYY — ambiguous unless dayFirst forced or day >12
   const slash = s.match(
-    /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s*(AM|am|PM|pm))?$/,);
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})(?:,?[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s*(AM|am|PM|pm))?$/,);
   if (slash) {
     const a = +slash[1]!;
     const b = +slash[2]!;
-    const y = +slash[3]!;
-    const hhRaw = +slash[4]!;
+    const y = slash[3]!.length === 2 ? 2000 + +slash[3]! : +slash[3]!;
+    const hhRaw = +(slash[4] ?? "0");
     const mm = +(slash[5] ?? "0");
     const ss = +(slash[6] ?? "0");
     const ampm = slash[7]?.toUpperCase();
     let hh = hhRaw;
     if (ampm === "PM" && hh < 12) hh += 12;
     if (ampm === "AM" && hh === 12) hh = 0;
-    const dayFirst = opts.dayFirst ?? (b > 12 && a <= 12); // b>12 forces D/M
+    const dayFirst = opts.dayFirst ?? false;
     const month = dayFirst ? b : a;
     const day = dayFirst ? a : b;
     // impossible dates are rejected, never silently rolled over
-    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    if (hhRaw > 23 || (ampm && (hhRaw < 1 || hhRaw > 12))) return null;
+    const date = utcDate(y, month, day, hh, mm, ss);
+    if (!date) return null;
     const ambiguous = a <= 12 && b <= 12 && opts.dayFirst === undefined;
-    return {
-      date: new Date(Date.UTC(y, month - 1, day, hh, mm, ss)),
-      ambiguous,
-    };
+    return { date, ambiguous };
   }
 
   return null;
