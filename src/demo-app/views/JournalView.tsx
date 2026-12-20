@@ -1091,7 +1091,7 @@ export function JournalView({
                       active
                         ? "border-primary bg-primary/15 text-primary"
                         : fam === "mistake"
-                          ? "border-down/40 bg-down/5 text-down/90 hover:bg-down/15"
+                          ? "border-down/40 bg-down/5 text-down hover:bg-down/15"
                           : "border-border bg-surface-raised text-muted-foreground hover:text-foreground"
                     }`}
                   >

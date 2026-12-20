@@ -178,7 +178,7 @@ export function CalendarHeatmap({
                       key={cIdx}
                       className="flex h-14 flex-col justify-between rounded border border-border/50 bg-surface-raised/30 p-1.5"
                     >
-                      <span className="font-mono text-[10px] text-muted-foreground/60">
+                      <span className="font-mono text-[10px] text-muted-foreground">
                         {dayNum}
                       </span>
                     </div>
@@ -207,17 +207,13 @@ export function CalendarHeatmap({
                           : "border-down/40"
                     }`}
                   >
-                    <div className="flex items-center justify-between font-mono text-[10px]">
-                      <span className="text-foreground/80">{dayNum}</span>
-                      <span className="text-muted-foreground">
+                    <div className="flex items-center justify-between font-mono text-[10px] text-foreground">
+                      <span>{dayNum}</span>
+                      <span>
                         {cell.day.tradeCount}t
                       </span>
                     </div>
-                    <div
-                      className={`font-mono text-xs font-semibold leading-none tnum ${
-                        isPos ? "text-up" : "text-down"
-                      }`}
-                    >
+                    <div className="font-mono text-xs font-semibold leading-none text-foreground tnum">
                       {fmtCompactCurrency(cell.day.netPnl, currency)}
                     </div>
                   </button>

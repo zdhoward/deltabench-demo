@@ -216,7 +216,7 @@ export function DashboardView({
             ))}
           </div>
 
-          <div className="flex items-center gap-1 rounded border border-border bg-card p-1">
+          <div className="flex flex-wrap items-center gap-1 rounded border border-border bg-card p-1">
             {symbols.map((sym) => (
               <button
                 key={sym}
@@ -681,7 +681,12 @@ export function DashboardView({
           </div>
 
           {persona.openHoldings.length > 0 ? (
-            <div className="mb-4 overflow-x-auto">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Open positions"
+              className="mb-4 overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
               <div className="mb-1.5 font-mono text-[11px] uppercase text-muted-foreground">
                 Open Positions (Derived via FIFO)
               </div>

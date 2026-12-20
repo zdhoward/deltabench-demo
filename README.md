@@ -4,7 +4,7 @@
 
 **Walkthrough:** [90-second video](https://deltabench.zachtech.ca/walkthrough.mp4) · **How it's built:** [engineering write-up](docs/ENGINEERING.md)
 
-DeltaBench is an all-in-one trading journal, behavioral analytics engine, strategy validation workbench, and flexible long-term portfolio manager built for both active power users and newer traders learning disciplined habits. Every calculation runs deterministically in the browser using DeltaBench's pure TypeScript engines with **47 test files (453 unit tests)** and zero runtime backend calls.
+DeltaBench is an all-in-one trading journal, behavioral analytics engine, strategy validation workbench, and flexible long-term portfolio manager built for both active power users and newer traders learning disciplined habits. Every calculation runs deterministically in the browser using DeltaBench's pure TypeScript engines with **59 test files (566 unit tests)** and zero runtime backend calls.
 
 > **Disclaimer:** Live demo · sample data · not investment or tax advice · changes aren't saved. All market and watchlist bars are synthetic and deterministically generated.
 
@@ -32,6 +32,14 @@ DeltaBench is an all-in-one trading journal, behavioral analytics engine, strate
 |---|---|
 | ![Portfolio Analytics and Benchmarking](docs/screenshots/portfolio-benchmark.png) | ![Client-Side CSV Import Pipeline](docs/screenshots/import-engine.png) |
 
+| Trades Ledger, Filters & Saved Views | Trade Review, Checklist Grading & Share Card |
+|---|---|
+| ![Trades Ledger with Filters](docs/screenshots/trades-ledger.png) | ![Trade Review Page](docs/screenshots/trade-review.png) |
+
+| Report Explorer, Questions & Strategy Table | Phone Header & Menu (390 px) |
+|---|---|
+| ![Habit Report Explorer](docs/screenshots/report-explorer.png) | <img src="docs/screenshots/phone-dashboard.png" alt="Dashboard on a phone" width="220" /> <img src="docs/screenshots/phone-menu.png" alt="Phone menu open" width="220" /> |
+
 ---
 
 ## Core Capabilities
@@ -44,7 +52,10 @@ DeltaBench is an all-in-one trading journal, behavioral analytics engine, strate
 - **Asset & Precious Metals Regime Tracker:** Track Gold (`GLD`), Silver (`SLV`), broad indices (`SPY`, `QQQ`, `XEQT`), bonds (`ZAG`), custom tickers, and live **Relative-Strength Ratios** (`GLD/SPY`, `SLV/SPY`, `GLD/QQQ`) with configurable Short/Long SMA crossovers and EOD rule alerts.
 - **Tax-Loss Harvest Cart, Canadian ACB & Account-Location Optimizer:** Pack unrealized losers into a target write-off shopping cart with 30-day superficial-loss / wash-sale filtering and CSV export, audit Canadian ACB lots, and optimize **TFSA / RRSP / Taxable Margin** placement for US dividend withholding tax and bond interest drag.
 - **Complete Net Worth & Alternative Assets:** Unified tracking for core portfolios, spot crypto, Polymarket-style event contracts (with **Probability Calibration** comparing implied odds vs. realized hit rates), physical bullion, graded collectibles, and digital items — with a liquid/illiquid toggle and numeric-claim-verified AI briefing.
-- **Deterministic Broker CSV Pipeline:** NinjaTrader 8 & generic CSV auto-detection, DST-aware IANA timezone normalization, SHA-256 content-hash deduplication, atomic >10% error quarantine, and FIFO position derivation with reversals.
+- **Deterministic Broker CSV Pipeline:** NinjaTrader 8, named broker presets (Tradovate, Charles Schwab, Interactive Brokers, thinkorswim, Webull) & generic CSV auto-detection, DST-aware IANA timezone normalization, SHA-256 content-hash deduplication, atomic >10% error quarantine, and FIFO position derivation with reversals.
+- **Trades Ledger & Trade Review:** Filter trades by date, instrument, direction, outcome and tag, keep saved views, and open any trade on its own review page with its fills, strategy checklist grading, session screenshots, and journal notes.
+- **Report Explorer & Questions:** Break the Habit Report down by dimension with sample-size badges, pick from a fixed list of questions answered only from engine numbers, compare strategies in one table, export share cards as images, and carry a ready-made prompt to your own assistant (nothing is sent from the demo).
+- **Accessible, Phone-Ready Shell:** Grouped navigation, a first-run path on the dashboard, a one-row phone header with a Menu button that closes on Escape and after navigating, a "Skip to content" link, and an installable web manifest. Every page and dialog passes axe-core WCAG 2.1 A and AA checks in all four palettes at 390 px and 1440 px.
 
 The full multi-tenant application (auth, PostgreSQL persistence, 115 API routes, and per-user isolation tests) lives in a separate private repository.
 
@@ -52,7 +63,7 @@ The full multi-tenant application (auth, PostgreSQL persistence, 115 API routes,
 
 ## Pure Engine Modules & Test Suite
 
-All calculation engines live directly in `src/` with colocated Vitest suites (**47 test files, 453 tests**, ~1.5 s total runtime):
+All calculation engines live directly in `src/` with colocated Vitest suites (**59 test files, 566 tests**, ~1.5 s total runtime):
 
 | Module | Responsibility |
 |---|---|
@@ -84,7 +95,7 @@ All calculation engines live directly in `src/` with colocated Vitest suites (**
 
 ```bash
 npm install
-npm run qa      # pulls demo bundle, typechecks, runs all 453 tests, builds dist/, runs hygiene scan
+npm run qa      # pulls demo bundle, typechecks, runs all 566 tests, builds dist/, runs hygiene scan
 npm run dev     # starts local Vite dev server
 npm run build   # emits static dist/ ready for Cloudflare Pages
 ```

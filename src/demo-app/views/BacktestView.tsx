@@ -1225,7 +1225,12 @@ export function BacktestView({
                         No round-trip trades triggered under these rules. Try adjusting the entry trigger or lookback period.
                       </p>
                     ) : (
-                      <div className="max-h-64 overflow-y-auto">
+                      <div
+                        tabIndex={0}
+                        role="region"
+                        aria-label="Simulated trades"
+                        className="max-h-64 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
                         <table className="w-full text-left text-xs">
                           <thead className="sticky top-0 border-b border-border bg-card text-muted-foreground">
                             <tr>

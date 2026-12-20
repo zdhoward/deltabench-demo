@@ -13,14 +13,12 @@ import {
   FlaskConical,
   LayoutDashboard,
   Lightbulb,
-  Menu,
   PieChart,
   RotateCcw,
   Search,
   Settings2,
   Shield,
   TableProperties,
-  X,
 } from "lucide-react";
 import type { Fill } from "../domain/types.js";
 import {
@@ -42,6 +40,7 @@ import {
 } from "./components/PlaybookPanel.js";
 import { INITIAL_ALT_ASSETS } from "./components/AlternativesNetWorthCard.js";
 import { ReceiptsDrawer } from "./components/ReceiptsDrawer.js";
+import { FirstRunPath } from "./components/FirstRunPath.js";
 import {
   buildDefaultCommands,
   CommandPalette,
@@ -74,6 +73,7 @@ import type {
 } from "./types.js";
 
 const NAV_GROUPS: readonly {
+  id: string;
   title: string;
   items: readonly {
     id: NavTab;
@@ -82,7 +82,8 @@ const NAV_GROUPS: readonly {
   }[];
 }[] = [
   {
-    title: "Daily Loop",
+    id: "daily",
+    title: "Daily loop",
     items: [
       { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
       { id: "import", label: "Import", icon: FileUp },
@@ -92,10 +93,12 @@ const NAV_GROUPS: readonly {
     ],
   },
   {
+    id: "investing",
     title: "Investing",
     items: [{ id: "portfolio", label: "Portfolio", icon: PieChart }],
   },
   {
+    id: "research",
     title: "Research",
     items: [{ id: "backtest", label: "Strategy Lab", icon: FlaskConical }],
   },
@@ -249,9 +252,12 @@ export function App() {
   const [sizerOpen, setSizerOpen] = useState<boolean>(false);
   const [learnMode, setLearnMode] = useState<boolean>(true);
   const [cmdOpen, setCmdOpen] = useState<boolean>(false);
-  const [menuOpen, setMenuOpen] = useState<boolean>(false);
+  const [menuOpen, setMenuOpen] = useState<"bar" | "menu" | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+  const [firstRunDismissed, setFirstRunDismissed] = useState<boolean>(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
 
   const activePersona = personas[activePersonaId] ?? Object.values(personas)[0]!;
   const activeSetups =
@@ -349,13 +355,12 @@ export function App() {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
       } else if (e.key === "Escape") {
-        setMenuOpen(false);
-        setMobileNavOpen(false);
+        setMenuOpen(null);
       }
     }
     function onDocClick(e: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
+        setMenuOpen(null);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -365,6 +370,17 @@ export function App() {
       document.removeEventListener("mousedown", onDocClick);
     };
   }, []);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      setMobileNavOpen(false);
+      menuButtonRef.current?.focus();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileNavOpen]);
 
   const hasSessionEdits =
     Object.values(extraFillsByPersona).some((arr) => arr.length > 0) ||
@@ -421,7 +437,8 @@ export function App() {
     setAltsByPersona(resetAlts);
     setPersonas(buildInitialPersonaStates());
     setReceipts(null);
-    setMenuOpen(false);
+    setMenuOpen(null);
+    setFirstRunDismissed(false);
   }, [rawBundles, screenshotsByTrade]);
 
   const handleCommitFills = useCallback(
@@ -580,10 +597,20 @@ export function App() {
         </div>
 
         {/* Task-Grouped Navigation (UX-02 & UX-14 aria-current) */}
-        <nav aria-label={mobile ? "Mobile navigation" : "Primary navigation"} className="space-y-4">
-        {NAV_GROUPS.map((group) => (
-          <div key={group.title} className="space-y-1">
-            <div className="px-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+        <nav aria-label={mobile ? "Main (menu)" : "Main"} className="space-y-4">
+        {NAV_GROUPS.map((group) => {
+          const titleId = `nav-group-${mobile ? "menu-" : ""}${group.id}`;
+          return (
+          <div
+            key={group.id}
+            role="group"
+            aria-labelledby={titleId}
+            className="space-y-1"
+          >
+            <div
+              id={titleId}
+              className="px-2 font-mono text-[11px] uppercase tracking-wider text-muted-foreground"
+            >
               {group.title}
             </div>
             {group.items.map((item) => {
@@ -596,6 +623,8 @@ export function App() {
                   aria-current={active ? "page" : undefined}
                   onClick={() => navigate(item.id)}
                   className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2.5 py-2 text-left text-sm transition-colors ${
+                    mobile ? "min-h-11" : ""
+                  } ${
                     active
                       ? "bg-primary/15 font-medium text-primary"
                       : "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -617,7 +646,8 @@ export function App() {
               );
             })}
           </div>
-        ))}
+          );
+        })}
       </nav>
 
       {/* Subtle Local Privacy Note */}
@@ -629,27 +659,240 @@ export function App() {
     );
   };
 
+  const activeLabel =
+    NAV_GROUPS.flatMap((group) => group.items).find((item) => item.id === activeTab)
+      ?.label ?? "";
+
+  const renderActions = (where: "bar" | "menu") => {
+    const inMenu = where === "menu";
+    const open = menuOpen === where;
+    const popupId = `display-help-${where}`;
+    const actionSize = inMenu ? "min-h-11 px-3 py-2" : "px-2.5 py-1";
+    const itemClass = `flex w-full cursor-pointer items-center gap-2 rounded px-2 text-left text-xs hover:bg-accent ${
+      inMenu ? "min-h-11 py-2" : "py-1.5"
+    }`;
+    const closeMenus = () => {
+      setMenuOpen(null);
+      setMobileNavOpen(false);
+    };
+    return (
+      <div
+        className={
+          inMenu ? "flex flex-wrap items-start gap-2" : "flex items-center gap-2"
+        }
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setMobileNavOpen(false);
+            setCmdOpen(true);
+          }}
+          title="Quick jump (Ctrl+K)"
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card font-mono text-[11px] text-muted-foreground hover:border-primary hover:text-foreground ${actionSize}`}
+        >
+          <Search className="h-3 w-3" aria-hidden="true" />
+          <span>Jump</span>
+          {inMenu ? null : (
+            <kbd className="rounded bg-surface-raised px-1 text-[10px]">Ctrl+K</kbd>
+          )}
+        </button>
+
+        <button
+          type="button"
+          aria-label="Position Sizer"
+          onClick={() => {
+            setMobileNavOpen(false);
+            setSizerOpen(true);
+          }}
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card font-mono text-[11px] text-foreground hover:border-primary ${actionSize}`}
+        >
+          <Calculator className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+          <span>Position Sizer</span>
+        </button>
+
+        <div ref={open ? menuRef : undefined} className={inMenu ? "w-full" : "relative"}>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? popupId : undefined}
+            onClick={() => setMenuOpen(open ? null : where)}
+            className={`inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-card font-mono text-[11px] text-foreground hover:border-primary ${actionSize}`}
+          >
+            <Settings2 className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Display &amp; Help</span>
+            <ChevronDown className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+          </button>
+
+          {open ? (
+            <div
+              id={popupId}
+              role="group"
+              aria-label="Display and help"
+              className={
+                inMenu
+                  ? "mt-2 w-full space-y-2 rounded border border-border bg-popover p-2.5"
+                  : "absolute right-0 mt-1.5 w-60 space-y-2 rounded border border-border bg-popover p-2.5 shadow-2xl"
+              }
+            >
+              <button
+                type="button"
+                aria-pressed={learnMode}
+                onClick={() => setLearnMode((v) => !v)}
+                className={`${itemClass} justify-between`}
+              >
+                <span className="flex items-center gap-2">
+                  <Lightbulb className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  Learn hints
+                </span>
+                <span className="font-mono text-[10px] text-primary">
+                  {learnMode ? "ON" : "OFF"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenus();
+                  openStep(0);
+                }}
+                className={itemClass}
+              >
+                <Compass className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                4-Step Workflow Tour
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenus();
+                  setMethodOpen(true);
+                }}
+                className={itemClass}
+              >
+                <BookOpenCheck className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                Calculation Methodology
+              </button>
+
+              <a
+                href="/walkthrough.mp4"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={closeMenus}
+                className={itemClass}
+              >
+                <CirclePlay className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                90-Second Walkthrough Video
+              </a>
+
+              <a
+                href="https://github.com/zdhoward/deltabench-demo/blob/main/docs/ENGINEERING.md"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={closeMenus}
+                className={itemClass}
+              >
+                <FileText className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                How It&apos;s Built (Write-Up)
+              </a>
+
+              <div className="border-t border-border pt-2">
+                <label
+                  htmlFor="palette-select"
+                  className="mb-1 block px-2 font-mono text-[10px] uppercase text-muted-foreground"
+                >
+                  Theme Palette
+                </label>
+                <select
+                  id="palette-select"
+                  value={palette}
+                  onChange={(e) => setPalette(e.target.value as PaletteId)}
+                  className={`w-full rounded border border-input bg-background px-2 font-mono text-xs text-foreground ${
+                    inMenu ? "min-h-11 py-2" : "py-1"
+                  }`}
+                >
+                  {PALETTES.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {hasSessionEdits ? (
+                <div className="border-t border-border pt-2">
+                  {!confirmReset ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(true)}
+                      className={`${itemClass} text-warning hover:bg-warning/10`}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Reset All Session Edits
+                    </button>
+                  ) : (
+                    <div className="space-y-1.5 rounded border border-warning/40 bg-warning/10 p-2">
+                      <div className="text-[11px] text-warning">
+                        Clear imports, journal drafts, tool edits, watchlist, and alternatives?
+                      </div>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleResetSession}
+                          className="flex-1 cursor-pointer rounded bg-warning px-2 py-1 font-mono text-[11px] font-semibold text-background hover:opacity-90"
+                        >
+                          Confirm Reset
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmReset(false)}
+                          className="cursor-pointer rounded border border-border bg-card px-2 py-1 font-mono text-[11px] text-muted-foreground hover:text-foreground"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <a
         href="#main-content"
+        onClick={(e) => {
+          e.preventDefault();
+          mainRef.current?.focus();
+        }}
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded focus:bg-primary focus:px-3 focus:py-1.5 focus:text-xs focus:font-medium focus:text-primary-foreground"
       >
-        Skip to main content
+        Skip to content
       </a>
 
-      {/* Calm, De-cluttered Global Header (UX-01 & UX-15) */}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border bg-surface-raised px-3 py-2 text-xs md:px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <button
-            type="button"
-            aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
-            aria-expanded={mobileNavOpen}
-            onClick={() => setMobileNavOpen((v) => !v)}
-            className="inline-flex cursor-pointer items-center justify-center rounded border border-border bg-card p-1.5 text-foreground md:hidden"
-          >
-            {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-          </button>
+        <span className="min-w-0 truncate text-sm font-medium md:hidden">
+          DeltaBench
+          {activeLabel ? (
+            <span className="text-muted-foreground"> · {activeLabel}</span>
+          ) : null}
+        </span>
+        <button
+          ref={menuButtonRef}
+          type="button"
+          aria-expanded={mobileNavOpen}
+          aria-controls="app-menu"
+          onClick={() => setMobileNavOpen((v) => !v)}
+          className="inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded border border-border bg-card px-4 text-sm font-medium text-foreground hover:border-primary md:hidden"
+        >
+          Menu
+        </button>
+
+        <div className="hidden min-w-0 items-center gap-2 md:flex">
           <span
             className="h-2 w-2 shrink-0 rounded-full bg-primary"
             aria-hidden="true"
@@ -659,186 +902,27 @@ export function App() {
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setCmdOpen(true)}
-            title="Quick jump (Ctrl+K)"
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2 py-1 font-mono text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
-          >
-            <Search className="h-3 w-3" aria-hidden="true" />
-            <span className="hidden sm:inline">Jump</span>
-            <kbd className="hidden rounded bg-surface-raised px-1 text-[10px] sm:inline">
-              Ctrl+K
-            </kbd>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSizerOpen(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-foreground hover:border-primary"
-          >
-            <Calculator className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            <span className="hidden sm:inline">Position Sizer</span>
-          </button>
-
-          {/* Consolidated Display & Help Menu (replaces 5 top-bar utility buttons — UX-01) */}
-          <div ref={menuRef} className="relative">
-            <button
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((v) => !v)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-foreground hover:border-primary"
-            >
-              <Settings2 className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-              <span>Display &amp; Help</span>
-              <ChevronDown className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
-            </button>
-
-            {menuOpen ? (
-              <div
-                role="menu"
-                aria-label="Display and help options"
-                className="absolute right-0 mt-1.5 w-60 space-y-2 rounded border border-border bg-popover p-2.5 shadow-2xl"
-              >
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={learnMode}
-                  onClick={() => setLearnMode((v) => !v)}
-                  className="flex w-full cursor-pointer items-center justify-between rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
-                >
-                  <span className="flex items-center gap-2">
-                    <Lightbulb className="h-3.5 w-3.5 text-primary" />
-                    Learn hints
-                  </span>
-                  <span className="font-mono text-[10px] text-primary">
-                    {learnMode ? "ON" : "OFF"}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    openStep(0);
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
-                >
-                  <Compass className="h-3.5 w-3.5 text-primary" />
-                  4-Step Workflow Tour
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setMethodOpen(true);
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
-                >
-                  <BookOpenCheck className="h-3.5 w-3.5 text-muted-foreground" />
-                  Calculation Methodology
-                </button>
-
-                <a
-                  role="menuitem"
-                  href="/walkthrough.mp4"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
-                >
-                  <CirclePlay className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                  90-Second Walkthrough Video
-                </a>
-
-                <a
-                  role="menuitem"
-                  href="https://github.com/zdhoward/deltabench-demo/blob/main/docs/ENGINEERING.md"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
-                >
-                  <FileText className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                  How It&apos;s Built (Write-Up)
-                </a>
-
-                <div className="border-t border-border pt-2">
-                  <label
-                    htmlFor="palette-select"
-                    className="mb-1 block px-2 font-mono text-[10px] uppercase text-muted-foreground"
-                  >
-                    Theme Palette
-                  </label>
-                  <select
-                    id="palette-select"
-                    value={palette}
-                    onChange={(e) => setPalette(e.target.value as PaletteId)}
-                    className="w-full rounded border border-input bg-background px-2 py-1 font-mono text-xs text-foreground"
-                  >
-                    {PALETTES.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {hasSessionEdits ? (
-                  <div className="border-t border-border pt-2">
-                    {!confirmReset ? (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => setConfirmReset(true)}
-                        className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-warning hover:bg-warning/10"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        Reset All Session Edits
-                      </button>
-                    ) : (
-                      <div className="space-y-1.5 rounded border border-warning/40 bg-warning/10 p-2">
-                        <div className="text-[11px] text-warning">
-                          Clear imports, journal drafts, tool edits, watchlist, and alternatives?
-                        </div>
-                        <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={handleResetSession}
-                            className="flex-1 cursor-pointer rounded bg-warning px-2 py-1 font-mono text-[11px] font-semibold text-background hover:opacity-90"
-                          >
-                            Confirm Reset
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmReset(false)}
-                            className="cursor-pointer rounded border border-border bg-card px-2 py-1 font-mono text-[11px] text-muted-foreground hover:text-foreground"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </div>
+        <div className="hidden shrink-0 md:block">{renderActions("bar")}</div>
       </header>
 
-      {/* Mobile Slide-Down Navigation Drawer (UX-15) */}
-      {mobileNavOpen ? (
-        <div className="border-b border-border bg-card p-4 md:hidden">
-          {renderSidebar(true)}
-        </div>
-      ) : null}
+      <p className="border-b border-border bg-surface-raised px-3 py-1 font-mono text-[11px] text-muted-foreground md:hidden">
+        Live demo · sample data · not investment advice · changes aren&apos;t saved
+      </p>
+
+      <div
+        id="app-menu"
+        hidden={!mobileNavOpen}
+        className="border-b border-border bg-card p-4 md:hidden"
+      >
+        {mobileNavOpen ? (
+          <>
+            {renderSidebar(true)}
+            <div className="mt-4 border-t border-border pt-4">
+              {renderActions("menu")}
+            </div>
+          </>
+        ) : null}
+      </div>
 
       <div className="mx-auto flex w-full max-w-[1440px] flex-1">
         {/* Desktop Left Sidebar */}
@@ -847,7 +931,18 @@ export function App() {
         </aside>
 
         {/* Main Content */}
-        <main id="main-content" className="min-w-0 flex-1 p-4 md:p-6">
+        <main
+          id="main-content"
+          ref={mainRef}
+          tabIndex={-1}
+          className="min-w-0 flex-1 p-4 outline-none md:p-6"
+        >
+          {activeTab === "dashboard" && !firstRunDismissed ? (
+            <FirstRunPath
+              onNavigate={navigate}
+              onDismiss={() => setFirstRunDismissed(true)}
+            />
+          ) : null}
           {activeTab === "dashboard" ? (
             <DashboardView
               key={activePersona.meta.id}

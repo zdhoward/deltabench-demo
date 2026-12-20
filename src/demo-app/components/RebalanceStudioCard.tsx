@@ -546,7 +546,7 @@ export function RebalanceStudioCard({
                     >
                       {r.deltaDollars > 0 ? "+" : "-"}
                       {fmtCurrency(Math.abs(r.deltaDollars), currency)}
-                      <span className="ml-1 text-[10px] font-normal opacity-80">
+                      <span className="ml-1 text-[10px] font-normal">
                         ({r.actionLabel})
                       </span>
                     </span>

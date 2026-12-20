@@ -1,3 +1,3 @@
 {
-  "allow": ["docs/screenshots/*", "public/walkthrough.mp4"]
+  "allow": ["docs/screenshots/*", "public/walkthrough.mp4", "public/icons/*", "public/icon.svg"]
 }

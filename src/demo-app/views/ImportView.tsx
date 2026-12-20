@@ -175,6 +175,7 @@ export function ImportView({
             <input
               ref={fileInputRef}
               id="import-file"
+              aria-label="Upload CSV file"
               type="file"
               accept=".csv,text/csv"
               onChange={handleFileUpload}
