@@ -49,6 +49,11 @@ import {
 import { DashboardView } from "./views/DashboardView.js";
 import { PortfolioView } from "./views/PortfolioView.js";
 import { TradesView } from "./views/TradesView.js";
+import { TradeReviewView } from "./views/TradeReviewView.js";
+import {
+  initialTradesTableState,
+  type TradesTableState,
+} from "./trades/table-state.js";
 import { JournalView } from "./views/JournalView.js";
 import { HabitReportView } from "./views/HabitReportView.js";
 import { ImportView } from "./views/ImportView.js";
@@ -123,6 +128,8 @@ const PALETTES: readonly {
   { id: "sterile-business", label: "Light", mode: "light" },
 ];
 
+const DEFAULT_TRADES_TABLE_STATE: TradesTableState = initialTradesTableState();
+
 export interface CustomWatchSpec {
   symbol: string;
   name: string;
@@ -132,15 +139,23 @@ export interface CustomWatchSpec {
 function readUrlNav(
   validPersonaIds: string[],
   fallbackPersona: string,
-): { personaId: string; tab: NavTab; portfolioSub: PortfolioSubTab } {
+): {
+  personaId: string;
+  tab: NavTab;
+  portfolioSub: PortfolioSubTab;
+  tradeId: string | null;
+} {
   const params = new URLSearchParams(window.location.search);
   const acct = params.get("acct");
   const tab = params.get("tab") as NavTab | null;
   const sub = params.get("sub") as PortfolioSubTab | null;
+  const trade = params.get("trade");
+  const validTab = tab && VALID_TABS.has(tab) ? tab : "dashboard";
   return {
     personaId: acct && validPersonaIds.includes(acct) ? acct : fallbackPersona,
-    tab: tab && VALID_TABS.has(tab) ? tab : "dashboard",
+    tab: validTab,
     portfolioSub: sub && VALID_SUBS.has(sub) ? sub : "overview",
+    tradeId: validTab === "trades" && trade ? trade : null,
   };
 }
 
@@ -213,6 +228,12 @@ export function App() {
   const [portfolioSubTab, setPortfolioSubTab] = useState<PortfolioSubTab>(
     initialNav.portfolioSub,
   );
+  const [reviewTradeId, setReviewTradeId] = useState<string | null>(
+    initialNav.tradeId,
+  );
+  const [tradesTableByPersona, setTradesTableByPersona] = useState<
+    Record<string, TradesTableState>
+  >({});
   const [palette, setPalette] = useState<PaletteId>("carbon");
   const [receipts, setReceipts] = useState<ReceiptsSelection | null>(null);
   const [tourStep, setTourStep] = useState<number | null>(null);
@@ -234,11 +255,18 @@ export function App() {
 
   // Sync navigation state to URL so Back/Forward works cleanly (UX-05)
   const syncUrl = useCallback(
-    (acct: string, tab: NavTab, sub: PortfolioSubTab, push = true) => {
+    (
+      acct: string,
+      tab: NavTab,
+      sub: PortfolioSubTab,
+      push = true,
+      tradeId: string | null = null,
+    ) => {
       const params = new URLSearchParams();
       params.set("acct", acct);
       params.set("tab", tab);
       if (tab === "portfolio") params.set("sub", sub);
+      if (tab === "trades" && tradeId) params.set("trade", tradeId);
       const nextUrl = `${window.location.pathname}?${params.toString()}`;
       if (push) window.history.pushState(null, "", nextUrl);
       else window.history.replaceState(null, "", nextUrl);
@@ -255,6 +283,7 @@ export function App() {
       setActivePersonaId(parsed.personaId);
       setActiveTab(parsed.tab);
       setPortfolioSubTab(parsed.portfolioSub);
+      setReviewTradeId(parsed.tradeId);
       setReceipts(null);
     }
     window.addEventListener("popstate", onPopState);
@@ -266,6 +295,7 @@ export function App() {
       const nextSub = sub ?? (tab === "portfolio" ? portfolioSubTab : "overview");
       setActiveTab(tab);
       if (sub) setPortfolioSubTab(sub);
+      setReviewTradeId(null);
       setMobileNavOpen(false);
       syncUrl(activePersonaId, tab, nextSub, true);
     },
@@ -275,11 +305,23 @@ export function App() {
   const selectPersona = useCallback(
     (id: string) => {
       setActivePersonaId(id);
+      setReviewTradeId(null);
       setReceipts(null);
       setMobileNavOpen(false);
       syncUrl(id, activeTab, portfolioSubTab, true);
     },
     [activeTab, portfolioSubTab, syncUrl],
+  );
+
+  const openTrade = useCallback(
+    (tradeId: string) => {
+      setActiveTab("trades");
+      setReviewTradeId(tradeId);
+      setReceipts(null);
+      syncUrl(activePersonaId, "trades", portfolioSubTab, true, tradeId);
+      window.scrollTo(0, 0);
+    },
+    [activePersonaId, portfolioSubTab, syncUrl],
   );
 
   useEffect(() => {
@@ -340,6 +382,7 @@ export function App() {
     setCustomWatchlist([]);
     setBacktestBaselines({});
     setToolDraftsByPersona({});
+    setTradesTableByPersona({});
     setPlaybookEdited(false);
     setAltsEdited(false);
     setConfirmReset(false);
@@ -827,10 +870,29 @@ export function App() {
                 patchToolDraft(activePersona.meta.id, patch)
               }
             />
+          ) : activeTab === "trades" && reviewTradeId !== null ? (
+            <TradeReviewView
+              key={`${activePersona.meta.id}:${reviewTradeId}`}
+              persona={activePersona}
+              tradeId={reviewTradeId}
+              onBack={() => navigate("trades")}
+              onOpenTrade={openTrade}
+            />
           ) : activeTab === "trades" ? (
             <TradesView
               persona={activePersona}
               onInspectReceipts={setReceipts}
+              onOpenTrade={openTrade}
+              tableState={
+                tradesTableByPersona[activePersona.meta.id] ??
+                DEFAULT_TRADES_TABLE_STATE
+              }
+              onTableStateChange={(next) =>
+                setTradesTableByPersona((prev) => ({
+                  ...prev,
+                  [activePersona.meta.id]: next,
+                }))
+              }
             />
           ) : activeTab === "journal" ? (
             <JournalView

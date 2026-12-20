@@ -27,6 +27,12 @@ import {
 } from "../import/analyze.js";
 import { contentDedupKeys } from "../import/dedup.js";
 import {
+  detectPreset,
+  presetById,
+  presetMapping,
+  type ImportPreset,
+} from "../import/presets.js";
+import {
   computeStats,
   drawdownStats,
   realizedEquityCurve,
@@ -89,33 +95,64 @@ function buildInstrumentMap(persona: RawPersonaBundle): Map<string, Instrument> 
   return map;
 }
 
+export type CsvFormat = "nt8" | "preset" | "generic";
+
 function mappingForCsv(
   csvContent: string,
   timeZone: string,
   dayFirstOverride?: boolean,
+  presetChoice = "auto",
 ): {
   mapping: Mapping;
-  detectedFormat: "nt8" | "generic";
+  detectedFormat: CsvFormat;
+  preset: ImportPreset | null;
+  suggestedPreset: ImportPreset | null;
   headers: string[];
   rowCount: number;
   dateOrder: DateOrder;
   columnGuesses: Record<string, ColumnGuess | undefined>;
 } {
   const { headers, rows } = readCsvHeadersAndRows(csvContent);
-  const nt8 = isNt8Headers(headers);
+  const suggestedPreset = detectPreset(headers);
+  const preset =
+    presetChoice === "auto" ? suggestedPreset : presetById(presetChoice);
+  const nt8 = presetChoice === "auto" && isNt8Headers(headers);
   const tsCol = nt8
     ? "Time"
-    : autoGuessMapping(headers).columns.ts ?? headers[0] ?? "";
+    : preset
+      ? preset.columns.ts ?? ""
+      : autoGuessMapping(headers).columns.ts ?? headers[0] ?? "";
   const dateValues = rows.map((r) => r[tsCol] ?? "");
   const dateOrder = detectDateOrder(dateValues);
   const dayFirst =
-    dayFirstOverride ?? (dateOrder === "dayFirst" ? true : false);
+    dayFirstOverride ??
+    (dateOrder === "dayFirst"
+      ? true
+      : dateOrder === "monthFirst"
+        ? false
+        : preset?.dayFirst ?? false);
   const columnGuesses = guessColumns(headers, rows);
 
   if (nt8) {
     return {
       mapping: nt8Mapping(timeZone, dayFirst),
       detectedFormat: "nt8",
+      preset: null,
+      suggestedPreset,
+      headers,
+      rowCount: rows.length,
+      dateOrder,
+      columnGuesses,
+    };
+  }
+
+  if (preset) {
+    const base = presetMapping(preset, timeZone);
+    return {
+      mapping: { ...base, dateFormat: { dayFirst } },
+      detectedFormat: "preset",
+      preset,
+      suggestedPreset,
       headers,
       rowCount: rows.length,
       dateOrder,
@@ -132,6 +169,8 @@ function mappingForCsv(
   return {
     mapping,
     detectedFormat: "generic",
+    preset: null,
+    suggestedPreset,
     headers,
     rowCount: rows.length,
     dateOrder,
@@ -140,7 +179,9 @@ function mappingForCsv(
 }
 
 export interface StagedCsvPreview {
-  detectedFormat: "nt8" | "generic";
+  detectedFormat: CsvFormat;
+  preset: ImportPreset | null;
+  suggestedPreset: ImportPreset | null;
   headers: string[];
   dateOrder: DateOrder;
   columnGuesses: Record<string, ColumnGuess | undefined>;
@@ -156,9 +197,10 @@ export function previewCsvImport(
   personaState: ComputedPersonaState,
   timeZoneOverride?: string,
   dayFirstOverride?: boolean,
+  presetChoice = "auto",
 ): StagedCsvPreview {
   const tz = timeZoneOverride ?? personaState.meta.account.timeZone;
-  const info = mappingForCsv(csvContent, tz, dayFirstOverride);
+  const info = mappingForCsv(csvContent, tz, dayFirstOverride, presetChoice);
   const staged = stageImport(
     csvContent,
     info.mapping,
@@ -197,6 +239,8 @@ export function previewCsvImport(
 
   return {
     detectedFormat: info.detectedFormat,
+    preset: info.preset,
+    suggestedPreset: info.suggestedPreset,
     headers: info.headers,
     dateOrder: info.dateOrder,
     columnGuesses: info.columnGuesses,

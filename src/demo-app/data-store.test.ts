@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { stageImport } from "../import/mapping.js";
+import { IMPORT_PRESETS, presetMapping } from "../import/presets.js";
 import {
   buildInitialPersonaStates,
   computePersonaState,
@@ -167,5 +170,35 @@ describe("demo-app data-store (S2)", () => {
     ]);
     const unresolvedEntry = dangling.journal.find((j) => j.id === "sc02-dangling");
     expect(unresolvedEntry?.tradeId).toBeNull();
+  });
+
+  const presetCsv = (name: string) =>
+    readFileSync(new URL(`../../fixtures/import/presets/${name}`, import.meta.url), "utf8");
+
+  it.each(IMPORT_PRESETS.map((p) => [p.id] as const))(
+    "detects and stages the %s preset fixture",
+    (id) => {
+      const alex = buildInitialPersonaStates()["alex-futures"]!;
+      const csv = presetCsv(`${id}.csv`);
+      const preview = previewCsvImport(csv, alex, "America/New_York");
+      expect(preview.detectedFormat).toBe("preset");
+      expect(preview.preset?.id).toBe(id);
+      expect(preview.staged.fills.length).toBeGreaterThan(0);
+      const preset = IMPORT_PRESETS.find((p) => p.id === id)!;
+      const direct = stageImport(csv, presetMapping(preset, "America/New_York"), alex.meta.account.id);
+      expect(preview.staged.canCommit).toBe(direct.canCommit);
+
+      const chosen = previewCsvImport(csv, alex, "America/New_York", undefined, id);
+      expect(chosen.preset?.id).toBe(id);
+      expect(chosen.staged.fills.length).toBe(preview.staged.fills.length);
+    },
+  );
+
+  it("falls back to guessed columns for an unknown broker header", () => {
+    const alex = buildInitialPersonaStates()["alex-futures"]!;
+    const preview = previewCsvImport(presetCsv("unknown-broker.csv"), alex, "America/New_York");
+    expect(preview.detectedFormat).toBe("generic");
+    expect(preview.preset).toBeNull();
+    expect(preview.suggestedPreset).toBeNull();
   });
 });

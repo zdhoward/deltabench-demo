@@ -11,7 +11,12 @@ import {
 } from "lucide-react";
 import type { Fill } from "../../domain/types.js";
 import { fmtCurrency } from "../format-money.js";
-import { getSamples, previewCsvImport } from "../data-store.js";
+import {
+  getSamples,
+  previewCsvImport,
+  type StagedCsvPreview,
+} from "../data-store.js";
+import { IMPORT_PRESETS } from "../../import/presets.js";
 import { LearnCallout } from "../components/LearnCallout.js";
 import type { ComputedPersonaState, NavTab, PortfolioSubTab } from "../types.js";
 
@@ -42,6 +47,7 @@ export function ImportView({
   const [dateOrderChoice, setDateOrderChoice] = useState<
     "auto" | "monthFirst" | "dayFirst"
   >("auto");
+  const [presetChoice, setPresetChoice] = useState<string>("auto");
   const [commitBanner, setCommitBanner] = useState<string | null>(null);
 
   const dayFirstOverride =
@@ -52,7 +58,13 @@ export function ImportView({
     try {
       return {
         ok: true as const,
-        data: previewCsvImport(rawCsv, persona, timeZone, dayFirstOverride),
+        data: previewCsvImport(
+          rawCsv,
+          persona,
+          timeZone,
+          dayFirstOverride,
+          presetChoice,
+        ),
       };
     } catch (err) {
       return {
@@ -60,7 +72,7 @@ export function ImportView({
         error: err instanceof Error ? err.message : "Unable to stage CSV",
       };
     }
-  }, [rawCsv, persona, timeZone, dayFirstOverride]);
+  }, [rawCsv, persona, timeZone, dayFirstOverride, presetChoice]);
 
   function loadSample(id: string) {
     const found = samples.find((s) => s.id === id);
@@ -70,6 +82,7 @@ export function ImportView({
     setRawCsv(found.content);
     setTimeZone(found.timeZone);
     setDateOrderChoice("auto");
+    setPresetChoice("auto");
     setCommitBanner(null);
   }
 
@@ -95,6 +108,7 @@ export function ImportView({
         setSelectedSampleId("custom");
         setSourceLabel(file.name);
         setRawCsv(reader.result);
+        setPresetChoice("auto");
         setCommitBanner(null);
       }
     };
@@ -137,13 +151,13 @@ export function ImportView({
             Broker Import
           </h1>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Upload a NinjaTrader 8 or generic CSV export, verify detected dates
+            Upload a broker CSV export, confirm where it is from, verify detected dates
             and counts, and apply cleanly to{" "}
             <strong className="text-foreground">{persona.meta.account.name}</strong>.
           </p>
         </div>
         <span className="font-mono text-[11px] text-muted-foreground">
-          Supported: NinjaTrader 8 &amp; standard OHLC/fill CSV columns
+          Reads NinjaTrader 8, {IMPORT_PRESETS.length} named broker layouts &amp; generic fill CSVs
         </span>
       </div>
 
@@ -204,6 +218,37 @@ export function ImportView({
         </div>
 
         {/* Step 2: Timezone & Date-Order Disambiguation (UX-08) */}
+        <div className="space-y-1">
+          <label
+            htmlFor="import-preset"
+            className="block text-xs text-muted-foreground"
+          >
+            Where is this file from?
+          </label>
+          <select
+            id="import-preset"
+            value={presetChoice}
+            onChange={(e) => setPresetChoice(e.target.value)}
+            aria-describedby="import-preset-status"
+            className="w-full rounded border border-input bg-background px-2.5 py-1.5 font-mono text-xs sm:w-auto sm:max-w-full"
+          >
+            <option value="auto">Detect automatically</option>
+            {IMPORT_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <p
+            id="import-preset-status"
+            className="break-words text-[11px] text-muted-foreground"
+          >
+            {preview && preview.ok
+              ? presetStatus(preview.data, presetChoice)
+              : "Load a file to detect its layout."}
+          </p>
+        </div>
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="space-y-1">
             <label
@@ -281,7 +326,11 @@ export function ImportView({
                 {preview.data.staged.validRows} / {preview.data.staged.totalRows}
               </div>
               <div className="font-mono text-[10px] text-muted-foreground">
-                {preview.data.detectedFormat.toUpperCase()} format
+                {preview.data.preset
+                  ? preview.data.preset.name
+                  : preview.data.detectedFormat === "nt8"
+                    ? "NinjaTrader 8 format"
+                    : "Guessed columns"}
               </div>
             </div>
             <div className="rounded border border-border bg-surface-raised p-2.5">
@@ -551,4 +600,22 @@ export function ImportView({
       </details>
     </section>
   );
+}
+
+function presetStatus(data: StagedCsvPreview, choice: string): string {
+  const { preset, suggestedPreset, detectedFormat } = data;
+  if (choice !== "auto" && preset) {
+    const note =
+      suggestedPreset && suggestedPreset.id !== preset.id
+        ? ` The headers look more like ${suggestedPreset.name}.`
+        : !suggestedPreset
+          ? " The headers do not match this layout, so rows may be rejected."
+          : "";
+    return `Using ${preset.name} (${preset.source}).${note}`;
+  }
+  if (preset) {
+    return `Detected ${preset.name} (${preset.source}). Mapping follows the vendor's documented columns.`;
+  }
+  if (detectedFormat === "nt8") return "Detected a NinjaTrader 8 export.";
+  return "No named layout matched these headers, so columns were guessed from their names. Check the preview below.";
 }
