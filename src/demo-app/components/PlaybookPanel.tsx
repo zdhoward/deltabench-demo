@@ -3,6 +3,7 @@ import { BookMarked, CheckSquare, Plus } from "lucide-react";
 import { computeStats } from "../../metrics/catalog.js";
 import { fmtCurrency } from "../format-money.js";
 import { LearnCallout } from "./LearnCallout.js";
+import { setupTrades } from "../strategies/model.js";
 import type { ComputedPersonaState, ReceiptsSelection } from "../types.js";
 
 export interface PlaybookSetup {
@@ -147,18 +148,7 @@ export function PlaybookPanel({
 
   const setupMetrics = useMemo(() => {
     return setups.map((setup) => {
-      const marker = `[Setup: ${setup.name}]`.toLowerCase();
-      const journalTradeIds = new Set(
-        persona.journal
-          .filter(
-            (j) =>
-              j.tradeId &&
-              (j.body.toLowerCase().includes(marker) ||
-                j.tags.includes(setup.matchTag)),
-          )
-          .map((j) => j.tradeId!),
-      );
-      const matched = persona.trades.filter((t) => journalTradeIds.has(t.id));
+      const matched = setupTrades(persona, setup);
       const stats = computeStats(matched);
       return { setup, matched, stats };
     });

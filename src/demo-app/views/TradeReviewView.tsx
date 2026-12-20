@@ -12,6 +12,15 @@ import {
   signedPips,
 } from "../trade-review/model.js";
 import type { ComputedPersonaState } from "../types.js";
+import type { Trade } from "../../domain/types.js";
+import type { PlaybookSetup } from "../components/PlaybookPanel.js";
+import { ShareButton } from "../components/ShareButton.js";
+import { TradeChecklistCard } from "../components/TradeChecklistCard.js";
+import { TradeScreenshots } from "../components/TradeScreenshots.js";
+import { tradeCard, dayCard, type CardTrade } from "../share/card-model.js";
+import type { TradeGrades } from "../strategies/checklist.js";
+import { setupForTrade } from "../strategies/model.js";
+import type { SessionScreenshot } from "../trade-review/screenshots.js";
 
 const TH = "px-3 py-2 text-left font-medium";
 const TH_NUM = "px-3 py-2 text-right font-medium";
@@ -29,11 +38,21 @@ export function TradeReviewView({
   tradeId,
   onBack,
   onOpenTrade,
+  setups,
+  grades,
+  onGrade,
+  screenshots,
+  onScreenshotsChange,
 }: {
   persona: ComputedPersonaState;
   tradeId: string;
   onBack: () => void;
   onOpenTrade: (tradeId: string) => void;
+  setups: PlaybookSetup[];
+  grades: TradeGrades;
+  onGrade: (itemKey: string, met: boolean | null) => void;
+  screenshots: SessionScreenshot[];
+  onScreenshotsChange: (next: SessionScreenshot[]) => void;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const tz = persona.meta.account.timeZone;
@@ -82,6 +101,20 @@ export function TradeReviewView({
   const excursion = dailyExcursion(trade, entry.date, exit.date, bars);
   const costs = trade.commission + trade.fees;
   const money = (n: number, signed = false) => fmtCurrency(n, currency, { signed });
+  const setup = setupForTrade(persona, setups, trade.id);
+  const toCard = (t: Trade): CardTrade => ({
+    instrument: t.instrument,
+    direction: t.direction,
+    qty: t.qty,
+    entryPrice: t.entryPrice,
+    exitPrice: t.exitPrice,
+    netPnl: t.netPnl,
+    rMultiple: t.rMultiple,
+    currency: persona.instruments.get(t.instrument)?.currency ?? persona.meta.account.currency,
+    localDate: persona.tradeLocalDates.get(t.id) ?? localStamp(t.exitTs, tz).date,
+  });
+  const thisCard = toCard(trade);
+  const dayRows = persona.trades.map(toCard).filter((c) => c.localDate === thisCard.localDate);
 
   const summary: [string, React.ReactNode][] = [
     ["Account", persona.meta.account.name],
@@ -148,6 +181,14 @@ export function TradeReviewView({
             {exit.date} {exit.time}
           </span>
         </h1>
+        <div className="flex flex-wrap gap-2">
+          <ShareButton label="trade" text="Share trade" build={(opts) => tradeCard(thisCard, opts)} />
+          <ShareButton
+            label="day"
+            text="Share day"
+            build={(opts) => dayCard(thisCard.localDate, thisCard.currency, dayRows, opts)}
+          />
+        </div>
         <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4 lg:grid-cols-6">
           {summary.map(([label, value]) => (
             <div key={label} className="min-w-0">
@@ -242,6 +283,10 @@ export function TradeReviewView({
           <p className="text-sm text-muted-foreground">{excursion.reason}</p>
         )}
       </section>
+
+      <TradeChecklistCard tradeId={trade.id} setup={setup} grades={grades} onGrade={onGrade} />
+
+      <TradeScreenshots tradeId={trade.id} screenshots={screenshots} onChange={onScreenshotsChange} />
 
       <section aria-labelledby="journal-heading" className="space-y-3">
         <h2 id="journal-heading" className="text-base font-semibold">

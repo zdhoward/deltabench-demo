@@ -54,6 +54,8 @@ import {
   initialTradesTableState,
   type TradesTableState,
 } from "./trades/table-state.js";
+import type { TradeGrades } from "./strategies/checklist.js";
+import type { SessionScreenshot } from "./trade-review/screenshots.js";
 import { JournalView } from "./views/JournalView.js";
 import { HabitReportView } from "./views/HabitReportView.js";
 import { ImportView } from "./views/ImportView.js";
@@ -129,6 +131,8 @@ const PALETTES: readonly {
 ];
 
 const DEFAULT_TRADES_TABLE_STATE: TradesTableState = initialTradesTableState();
+const NO_GRADES: TradeGrades = {};
+const NO_SCREENSHOTS: SessionScreenshot[] = [];
 
 export interface CustomWatchSpec {
   symbol: string;
@@ -234,6 +238,10 @@ export function App() {
   const [tradesTableByPersona, setTradesTableByPersona] = useState<
     Record<string, TradesTableState>
   >({});
+  const [gradesByTrade, setGradesByTrade] = useState<Record<string, TradeGrades>>({});
+  const [screenshotsByTrade, setScreenshotsByTrade] = useState<
+    Record<string, SessionScreenshot[]>
+  >({});
   const [palette, setPalette] = useState<PaletteId>("carbon");
   const [receipts, setReceipts] = useState<ReceiptsSelection | null>(null);
   const [tourStep, setTourStep] = useState<number | null>(null);
@@ -246,6 +254,10 @@ export function App() {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const activePersona = personas[activePersonaId] ?? Object.values(personas)[0]!;
+  const activeSetups =
+    playbookByPersona[activePersona.meta.id] ??
+    defaultSetupsForPersona(activePersona.meta.id);
+  const reviewKey = `${activePersona.meta.id}:${reviewTradeId ?? ""}`;
   const activeSessionPlan =
     sessionPlans[activePersona.meta.id] ??
     defaultSessionRiskPlan(
@@ -362,6 +374,8 @@ export function App() {
     Object.values(sessionPlans).some((p) => p.checkedIn) ||
     Object.values(backtestBaselines).some(Boolean) ||
     Object.keys(toolDraftsByPersona).length > 0 ||
+    Object.values(gradesByTrade).some((g) => Object.keys(g).length > 0) ||
+    Object.values(screenshotsByTrade).some((s) => s.length > 0) ||
     playbookEdited ||
     altsEdited;
 
@@ -383,6 +397,11 @@ export function App() {
     setBacktestBaselines({});
     setToolDraftsByPersona({});
     setTradesTableByPersona({});
+    setGradesByTrade({});
+    for (const shots of Object.values(screenshotsByTrade)) {
+      for (const s of shots) URL.revokeObjectURL(s.url);
+    }
+    setScreenshotsByTrade({});
     setPlaybookEdited(false);
     setAltsEdited(false);
     setConfirmReset(false);
@@ -403,7 +422,7 @@ export function App() {
     setPersonas(buildInitialPersonaStates());
     setReceipts(null);
     setMenuOpen(false);
-  }, [rawBundles]);
+  }, [rawBundles, screenshotsByTrade]);
 
   const handleCommitFills = useCallback(
     (newFills: Fill[]): number => {
@@ -877,6 +896,20 @@ export function App() {
               tradeId={reviewTradeId}
               onBack={() => navigate("trades")}
               onOpenTrade={openTrade}
+              setups={activeSetups}
+              grades={gradesByTrade[reviewKey] ?? NO_GRADES}
+              onGrade={(itemKey, met) =>
+                setGradesByTrade((prev) => {
+                  const next = { ...(prev[reviewKey] ?? {}) };
+                  if (met === null) delete next[itemKey];
+                  else next[itemKey] = met;
+                  return { ...prev, [reviewKey]: next };
+                })
+              }
+              screenshots={screenshotsByTrade[reviewKey] ?? NO_SCREENSHOTS}
+              onScreenshotsChange={(next) =>
+                setScreenshotsByTrade((prev) => ({ ...prev, [reviewKey]: next }))
+              }
             />
           ) : activeTab === "trades" ? (
             <TradesView
@@ -936,6 +969,7 @@ export function App() {
               palette={palette}
               learnMode={learnMode}
               onInspectReceipts={setReceipts}
+              setups={activeSetups}
             />
           ) : activeTab === "import" ? (
             <ImportView

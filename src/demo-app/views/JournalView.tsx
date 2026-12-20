@@ -15,6 +15,8 @@ import {
 import { fmtCurrency } from "../format-money.js";
 import { ALL_TAGS, tagFamily } from "../../taxonomy/tags.js";
 import { LearnCallout } from "../components/LearnCallout.js";
+import { CarryDialog } from "../components/CarryDialog.js";
+import type { CarryContext } from "../carry/carry.js";
 import {
   PlaybookPanel,
   type PlaybookSetup,
@@ -120,6 +122,28 @@ export function JournalView({
     () => new Map(persona.trades.map((t) => [t.id, t])),
     [persona.trades],
   );
+
+  const [carry, setCarry] = useState<{
+    ctx: CarryContext;
+    instrument: string;
+    tradeId: string | null;
+  } | null>(null);
+
+  function openCarry(entry: ComputedPersonaState["journal"][number]) {
+    const trade = entry.tradeId ? tradeById.get(entry.tradeId) : undefined;
+    setCarry({
+      ctx: {
+        entryTs: entry.ts.toISOString(),
+        body: entry.body,
+        openPositions: [],
+        linkedTrades: trade
+          ? [{ id: trade.id, instrument: trade.instrument, netPnl: trade.netPnl }]
+          : [],
+      },
+      instrument: entry.instrument,
+      tradeId: trade ? trade.id : null,
+    });
+  }
 
   const journaledTradeIds = useMemo(() => {
     const set = new Set<string>();
@@ -1133,6 +1157,15 @@ export function JournalView({
                     {entry.body}
                   </p>
 
+                  <button
+                    type="button"
+                    onClick={() => openCarry(entry)}
+                    aria-label={`Structure the ${entry.localDate} ${entry.instrument} note with your own assistant`}
+                    className="mt-2 cursor-pointer rounded border border-border bg-surface-raised px-2 py-0.5 text-xs text-muted-foreground hover:border-primary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    Structure with your assistant
+                  </button>
+
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
                     {entry.tags.map((tag) => {
                       const fam = tagFamily(tag);
@@ -1158,6 +1191,27 @@ export function JournalView({
           </div>
         </div>
       )}
+      <CarryDialog
+        context={carry?.ctx ?? null}
+        onClose={() => setCarry(null)}
+        onApply={(structured) => {
+          if (!carry) return;
+          const tradeIndex = carry.tradeId
+            ? persona.trades.findIndex((t) => t.id === carry.tradeId)
+            : -1;
+          onAddNote({
+            id: `carry-note-${Date.now()}`,
+            ts: new Date().toISOString(),
+            instrument: carry.instrument,
+            tradeIndex: Math.max(0, tradeIndex),
+            ...(carry.tradeId ? { tradeId: carry.tradeId } : {}),
+            body: structured.summary,
+            tags: structured.tags,
+            conviction: structured.conviction,
+            phase: "review",
+          });
+        }}
+      />
     </section>
   );
 }

@@ -11,12 +11,23 @@ import {
   Sliders,
 } from "lucide-react";
 import { computeStats, realizedEquityCurve } from "../../metrics/catalog.js";
+import { buildExplorer } from "../../metrics/dimensions.js";
+import { calendarByLocalMonth } from "../../metrics/local-calendar.js";
+import { bucketBySession, sessionForEntry } from "../../metrics/sessions.js";
 import { tagFamily } from "../../taxonomy/tags.js";
 import { fmtCurrency } from "../format-money.js";
 import { validateNumericClaims } from "../numeric-validator.js";
 import { EquityCurveChart } from "../components/EquityCurveChart.js";
 import { LearnCallout } from "../components/LearnCallout.js";
 import { RulesDisciplineCard } from "../components/RulesDisciplineCard.js";
+import { ReportExplorer } from "../components/ReportExplorer.js";
+import { AskPanel } from "../components/AskPanel.js";
+import { StrategyTable } from "../components/StrategyTable.js";
+import { ShareButton } from "../components/ShareButton.js";
+import type { PlaybookSetup } from "../components/PlaybookPanel.js";
+import { habitCard } from "../share/card-model.js";
+import { askAnswers } from "../report/ask.js";
+import { explorerRows, strategyRows } from "../report/explorer-rows.js";
 import type {
   ComputedPersonaState,
   PaletteId,
@@ -32,11 +43,13 @@ export function HabitReportView({
   palette,
   learnMode,
   onInspectReceipts,
+  setups,
 }: {
   persona: ComputedPersonaState;
   palette: PaletteId;
   learnMode: boolean;
   onInspectReceipts: (sel: ReceiptsSelection) => void;
+  setups: PlaybookSetup[];
 }) {
   const currency = persona.meta.account.currency;
   const { tagPerf, mistakes, conviction, revenge, afterLoss, escalations, tilt } =
@@ -64,6 +77,32 @@ export function HabitReportView({
       .filter((t) => (persona.tradeTags.get(t.id) ?? []).includes(tag))
       .map((t) => t.id);
   }
+
+  const explorer = useMemo(() => buildExplorer(explorerRows(persona, setups)), [persona, setups]);
+  const strategies = useMemo(() => strategyRows(persona, setups), [persona, setups]);
+  const answers = useMemo(
+    () =>
+      askAnswers({
+        currency,
+        tagCells: tagPerf.cells,
+        mistakes,
+        conviction,
+        strategies,
+        sessions: bucketBySession(persona.trades),
+        months: calendarByLocalMonth(persona.calendarDays),
+        tradeIdsForTag: (tag) =>
+          persona.trades
+            .filter((t) => (persona.tradeTags.get(t.id) ?? []).includes(tag))
+            .map((t) => t.id),
+        tradeIdsForSession: (session) =>
+          persona.trades.filter((t) => sessionForEntry(t.entryTs) === session).map((t) => t.id),
+        tradeIdsForMonth: (month) =>
+          persona.trades
+            .filter((t) => persona.tradeLocalDates.get(t.id)?.startsWith(month) ?? false)
+            .map((t) => t.id),
+      }),
+    [persona, currency, tagPerf, mistakes, conviction, strategies],
+  );
 
   // Interactive What-If Mistake Elimination Simulator
   const simulator = useMemo(() => {
@@ -273,7 +312,7 @@ export function HabitReportView({
         onInspectReceipts={onInspectReceipts}
       />
 
-      {/* AI Coaching Summary (Raw Context Pack & Guardrail Demo Disclosed — UX-07 & UX-11) */}
+      {/* AI Coaching Summary (raw context pack and guardrail demo) */}
       <div className="space-y-3 rounded border border-border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -489,12 +528,13 @@ export function HabitReportView({
           <table className="w-full text-left text-xs">
             <thead className="border-b border-border text-muted-foreground">
               <tr>
-                <th className="py-2 pr-3">Mistake Tag</th>
-                <th className="py-2 pr-3 text-right">Occurrences</th>
-                <th className="py-2 pr-3 text-right">Total Cost</th>
-                <th className="py-2 pr-3 text-right">Cost / Trade</th>
-                <th className="py-2 pr-3 text-right">% of Gross Losses</th>
-                <th className="py-2 text-right">Receipts</th>
+                <th scope="col" className="py-2 pr-3">Mistake Tag</th>
+                <th scope="col" className="py-2 pr-3 text-right">Occurrences</th>
+                <th scope="col" className="py-2 pr-3 text-right">Total Cost</th>
+                <th scope="col" className="py-2 pr-3 text-right">Cost / Trade</th>
+                <th scope="col" className="py-2 pr-3 text-right">% of Gross Losses</th>
+                <th scope="col" className="py-2 pr-3 text-right">Receipts</th>
+                <th scope="col" className="py-2 text-right">Share</th>
               </tr>
             </thead>
             <tbody>
@@ -533,7 +573,7 @@ export function HabitReportView({
                       ? `${row.pctOfGrossLosses.toFixed(1)}%`
                       : "—"}
                   </td>
-                  <td className="py-2 text-right">
+                  <td className="py-2 pr-3 text-right">
                     <button
                       type="button"
                       onClick={() =>
@@ -549,12 +589,22 @@ export function HabitReportView({
                       Inspect ({row.occurrences})
                     </button>
                   </td>
+                  <td className="py-2 text-right">
+                    <ShareButton
+                      label={`habit ${row.tag}`}
+                      build={(opts) => habitCard(row, currency, opts)}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </div>
+
+      <AskPanel answers={answers} onInspectReceipts={onInspectReceipts} />
+
+      <StrategyTable rows={strategies} currency={currency} onInspectReceipts={onInspectReceipts} />
 
       {/* Tag <-> Performance Table + Conviction */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -571,11 +621,11 @@ export function HabitReportView({
             <table className="w-full text-left text-xs">
               <thead className="border-b border-border text-muted-foreground">
                 <tr>
-                  <th className="py-2 pr-3">Tag</th>
-                  <th className="py-2 pr-3 text-right">N</th>
-                  <th className="py-2 pr-3 text-right">Win Rate</th>
-                  <th className="py-2 pr-3 text-right">Net P&L</th>
-                  <th className="py-2 text-right">Exp / Trade</th>
+                  <th scope="col" className="py-2 pr-3">Tag</th>
+                  <th scope="col" className="py-2 pr-3 text-right">N</th>
+                  <th scope="col" className="py-2 pr-3 text-right">Win Rate</th>
+                  <th scope="col" className="py-2 pr-3 text-right">Net P&L</th>
+                  <th scope="col" className="py-2 text-right">Exp / Trade</th>
                 </tr>
               </thead>
               <tbody>
@@ -668,6 +718,13 @@ export function HabitReportView({
           </div>
         </div>
       </div>
+      {explorer.map((section) => (
+        <ReportExplorer
+          key={section.currency}
+          section={section}
+          onInspectReceipts={onInspectReceipts}
+        />
+      ))}
     </section>
   );
 }
