@@ -986,6 +986,7 @@ export function App() {
             />
           ) : activeTab === "trades" && reviewTradeId !== null ? (
             <TradeReviewView
+              palette={palette}
               key={`${activePersona.meta.id}:${reviewTradeId}`}
               persona={activePersona}
               tradeId={reviewTradeId}

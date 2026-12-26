@@ -12,6 +12,7 @@ import {
   orderedTradeIds,
   positionFills,
   signedPips,
+  tradeChartBars,
 } from "./model.js";
 
 const at = (iso: string) => new Date(iso);
@@ -127,7 +128,45 @@ describe("dailyExcursion", () => {
   });
 });
 
+describe("tradeChartBars", () => {
+  const trade = { entryPrice: 100, exitPrice: 104 };
+  const bars = [bar("2025-08-01", 90, 110), bar("2025-09-01", 90, 110), bar("2025-09-02", 95, 105), bar("2025-09-03", 98, 106)];
+
+  it("returns the trade's days with padding", () => {
+    expect(tradeChartBars(trade, bars, "2025-09-02", "2025-09-03").map((b) => b.date)).toEqual([
+      "2025-09-01",
+      "2025-09-02",
+      "2025-09-03",
+    ]);
+  });
+
+  it("returns nothing when the bars miss a day or do not contain a price", () => {
+    expect(tradeChartBars(trade, null, "2025-09-02", "2025-09-03")).toEqual([]);
+    expect(tradeChartBars(trade, bars, "2025-09-02", "2025-09-04")).toEqual([]);
+    expect(tradeChartBars({ entryPrice: 200, exitPrice: 104 }, bars, "2025-09-02", "2025-09-03")).toEqual([]);
+  });
+});
+
 describe("against the demo personas", () => {
+  it("the daily bars agree with every trade, so each one has a chart and each multi-day one an excursion", () => {
+    for (const persona of Object.values(buildInitialPersonaStates())) {
+      const tz = persona.meta.account.timeZone;
+      for (const t of persona.trades) {
+        const entry = localStamp(t.entryTs, tz).date;
+        const exit = localStamp(t.exitTs, tz).date;
+        const bars = persona.bars.find((b) => b.symbol === t.instrument)?.bars ?? null;
+        expect(tradeChartBars(t, bars, entry, exit).length, t.id).toBeGreaterThan(1);
+        if (entry === exit) continue;
+        const move = t.direction === "long" ? t.exitPrice - t.entryPrice : t.entryPrice - t.exitPrice;
+        const r = dailyExcursion(t, entry, exit, bars);
+        expect(r.kind, t.id).toBe("computed");
+        if (r.kind !== "computed") continue;
+        expect(r.mfe, t.id).toBeGreaterThanOrEqual(Math.max(0, move) - 1e-6);
+        expect(r.mae, t.id).toBeGreaterThanOrEqual(Math.max(0, -move) - 1e-6);
+      }
+    }
+  });
+
   it("every trade's position fills include its entry and exit fills", () => {
     for (const persona of Object.values(buildInitialPersonaStates())) {
       const positions = new Map(persona.positions.map((p) => [p.id, p]));

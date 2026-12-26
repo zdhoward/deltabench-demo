@@ -139,6 +139,21 @@ export function chartWindow(
   return { from: shiftIsoDate(entryLocalDate, -padDays), to: shiftIsoDate(exitLocalDate, padDays) };
 }
 
+/** Bars for the trade's days plus padding, or none when they do not contain its entry and exit. */
+export function tradeChartBars(
+  trade: Pick<Trade, "entryPrice" | "exitPrice">,
+  bars: readonly BacktestBar[] | null,
+  entryLocalDate: string,
+  exitLocalDate: string,
+): BacktestBar[] {
+  if (bars === null) return [];
+  const { from, to } = chartWindow(entryLocalDate, exitLocalDate, 21);
+  const shown = bars.filter((b) => b.date >= from && b.date <= to);
+  const holds = (date: string, price: number) =>
+    shown.some((b) => b.date === date && price >= b.low && price <= b.high);
+  return holds(entryLocalDate, trade.entryPrice) && holds(exitLocalDate, trade.exitPrice) ? shown : [];
+}
+
 export function expectedTradingDays(start: string, end: string): number {
   const s = new Date(`${start}T00:00:00Z`).getTime();
   const e = new Date(`${end}T00:00:00Z`).getTime();

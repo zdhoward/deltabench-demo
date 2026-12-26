@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import {
   CandlestickSeries,
   LineSeries,
+  LineStyle,
   createChart,
   createSeriesMarkers,
   type SeriesMarker,
@@ -11,6 +12,13 @@ import type { BacktestBar, SimulatedFill } from "../../backtest/engine.js";
 import { canvasColor, withAlpha } from "../lwc-theme.js";
 import type { PaletteId } from "../types.js";
 
+export interface PriceLine {
+  price: number;
+  title: string;
+}
+
+const NO_LINES: readonly PriceLine[] = [];
+
 export function StrategyPriceChart({
   bars,
   fills,
@@ -18,14 +26,18 @@ export function StrategyPriceChart({
   direction,
   palette,
   showMarkers = true,
+  precision = 2,
+  priceLines = NO_LINES,
   height = 290,
 }: {
   bars: BacktestBar[];
-  fills: SimulatedFill[];
+  fills: readonly Pick<SimulatedFill, "date" | "side" | "seq">[];
   smaPeriod: number;
   direction: "long" | "short";
   palette: PaletteId;
   showMarkers?: boolean;
+  precision?: number;
+  priceLines?: readonly PriceLine[];
   height?: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -68,7 +80,21 @@ export function StrategyPriceChart({
       borderDownColor: down,
       wickUpColor: up,
       wickDownColor: down,
+      priceFormat: { type: "price", precision, minMove: 10 ** -precision },
+      lastValueVisible: priceLines.length === 0,
+      priceLineVisible: priceLines.length === 0,
     });
+
+    for (const line of priceLines) {
+      candleSeries.createPriceLine({
+        price: line.price,
+        title: line.title,
+        color: muted,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+      });
+    }
 
     candleSeries.setData(
       bars.map((b) => ({
@@ -144,7 +170,7 @@ export function StrategyPriceChart({
     return () => {
       chart.remove();
     };
-  }, [bars, fills, smaPeriod, direction, palette, showMarkers, height]);
+  }, [bars, fills, smaPeriod, direction, palette, showMarkers, precision, priceLines, height]);
 
   return <div ref={containerRef} className="w-full" style={{ height }} />;
 }

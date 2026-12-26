@@ -10,10 +10,12 @@ import {
   orderedTradeIds,
   positionFills,
   signedPips,
+  tradeChartBars,
 } from "../trade-review/model.js";
-import type { ComputedPersonaState } from "../types.js";
+import type { ComputedPersonaState, PaletteId } from "../types.js";
 import type { Trade } from "../../domain/types.js";
 import type { PlaybookSetup } from "../components/PlaybookPanel.js";
+import { StrategyPriceChart } from "../components/StrategyPriceChart.js";
 import { ShareButton } from "../components/ShareButton.js";
 import { TradeChecklistCard } from "../components/TradeChecklistCard.js";
 import { TradeScreenshots } from "../components/TradeScreenshots.js";
@@ -43,6 +45,7 @@ export function TradeReviewView({
   onGrade,
   screenshots,
   onScreenshotsChange,
+  palette,
 }: {
   persona: ComputedPersonaState;
   tradeId: string;
@@ -53,6 +56,7 @@ export function TradeReviewView({
   onGrade: (itemKey: string, met: boolean | null) => void;
   screenshots: SessionScreenshot[];
   onScreenshotsChange: (next: SessionScreenshot[]) => void;
+  palette: PaletteId;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const tz = persona.meta.account.timeZone;
@@ -63,6 +67,25 @@ export function TradeReviewView({
   }, [tradeId]);
 
   const nav = useMemo(() => neighbours(orderedTradeIds(persona.trades), tradeId), [persona.trades, tradeId]);
+
+  const chart = useMemo(() => {
+    if (trade === null) return null;
+    const entryDate = localStamp(trade.entryTs, tz).date;
+    const exitDate = localStamp(trade.exitTs, tz).date;
+    const series = persona.bars.find((b) => b.symbol === trade.instrument)?.bars ?? null;
+    const long = trade.direction === "long";
+    return {
+      bars: tradeChartBars(trade, series, entryDate, exitDate),
+      fills: [
+        { date: entryDate, side: long ? ("buy" as const) : ("sell" as const), seq: 0 },
+        { date: exitDate, side: long ? ("sell" as const) : ("buy" as const), seq: 1 },
+      ],
+      priceLines: [
+        { price: trade.entryPrice, title: "entry" },
+        { price: trade.exitPrice, title: "exit" },
+      ],
+    };
+  }, [persona.bars, trade, tz]);
 
   const backButton = (
     <button type="button" onClick={onBack} className={LINK_BTN}>
@@ -198,6 +221,33 @@ export function TradeReviewView({
           ))}
         </dl>
       </header>
+
+      {chart !== null && chart.bars.length > 1 ? (
+        <section aria-labelledby="chart-heading" className="space-y-2">
+          <h2 id="chart-heading" className="text-base font-semibold">
+            Price chart
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Synthetic daily bars around the trade. The dashed lines are the entry and exit prices.
+          </p>
+          <div
+            role="img"
+            aria-label={`Daily price chart of ${trade.instrument} from ${chart.bars[0]!.date} to ${chart.bars.at(-1)!.date}: ${trade.direction} entry at ${trade.entryPrice.toFixed(dec)} on ${entry.date}, exit at ${trade.exitPrice.toFixed(dec)} on ${exit.date}`}
+            className="min-w-0 rounded border border-border p-2"
+          >
+            <StrategyPriceChart
+              bars={chart.bars}
+              fills={chart.fills}
+              priceLines={chart.priceLines}
+              precision={dec}
+              smaPeriod={0}
+              direction={trade.direction}
+              palette={palette}
+              height={280}
+            />
+          </div>
+        </section>
+      ) : null}
 
       <section aria-labelledby="fills-heading" className="space-y-2">
         <h2 id="fills-heading" className="text-base font-semibold">

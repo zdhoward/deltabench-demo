@@ -258,6 +258,9 @@ export function BacktestView({
   const [activeTab, setActiveTab] = useState<LabTab>("chart");
   const [showFillMarkers, setShowFillMarkers] = useState<boolean>(true);
 
+  const backtestMarkets = persona.bars.filter(
+    (b) => persona.instruments.get(b.symbol)?.assetClass !== "option",
+  );
   const activeSeries =
     persona.bars.find((b) => b.symbol === symbol) ?? persona.bars[0]!;
   const instrument = persona.instruments.get(activeSeries.symbol) ?? {
@@ -379,7 +382,7 @@ export function BacktestView({
       exitSignalVersionId: `exit-${direction}-${exitKind}-${exitParam}`,
       datasetId: `synthetic-${activeSeries.symbol}`,
       datasetVersionId: `seed-${activeSeries.seed}`,
-      datasetFingerprint: `synthetic-v1-${activeSeries.symbol}-${bars.length}`,
+      datasetFingerprint: `synthetic-v2-${activeSeries.symbol}-${bars.length}`,
       symbol: activeSeries.symbol,
       from: bars[0]?.date ?? null,
       to: bars[bars.length - 1]?.date ?? null,
@@ -627,7 +630,7 @@ export function BacktestView({
                   onChange={(e) => setSymbol(e.target.value)}
                   className="w-full rounded border border-input bg-background px-2 py-1 font-mono text-xs"
                 >
-                  {persona.bars.map((b) => (
+                  {backtestMarkets.map((b) => (
                     <option key={b.symbol} value={b.symbol}>
                       {b.symbol} ({b.bars.length}d)
                     </option>
@@ -1178,6 +1181,7 @@ export function BacktestView({
                       direction={direction}
                       palette={palette}
                       showMarkers={showFillMarkers}
+                      precision={(instrument.tickSize ?? 0.01) < 0.01 ? 4 : 2}
                       height={275}
                     />
                   </div>
