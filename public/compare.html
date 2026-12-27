@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>How DeltaBench Compares With Paid Trading Journals</title>
+    <meta
+      name="description"
+      content="DeltaBench next to TradeZella, Tradervue, TradesViz and Edgewonk: price, free plans, broker import, replay and AI, quoted from each vendor's own pages with links."
+    />
+    <link rel="canonical" href="https://deltabench.zachtech.ca/compare" />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="How DeltaBench compares with paid trading journals" />
+    <meta property="og:description" content="Price, free plans, broker import, replay and AI, quoted from each vendor's own pages with links." />
+    <meta property="og:url" content="https://deltabench.zachtech.ca/compare" />
+    <meta name="theme-color" content="#0a0b0d" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        color-scheme: dark;
+        --background: oklch(0.145 0.004 265);
+        --foreground: oklch(0.93 0.005 260);
+        --card: oklch(0.175 0.005 265);
+        --muted: oklch(0.68 0.006 260);
+        --border: oklch(0.26 0.005 265);
+        --link: oklch(0.76 0.1 262);
+        --own: oklch(0.21 0.02 262);
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --background: oklch(0.985 0 0);
+          --foreground: oklch(0.2 0 0);
+          --card: oklch(1 0 0);
+          --muted: oklch(0.46 0 0);
+          --border: oklch(0.86 0 0);
+          --link: oklch(0.45 0.14 262);
+          --own: oklch(0.955 0.015 262);
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--background);
+        color: var(--foreground);
+        font: 400 1rem/1.65 Inter, system-ui, sans-serif;
+        overflow-wrap: break-word;
+      }
+      a { color: var(--link); text-underline-offset: 0.2em; }
+      a:hover { text-decoration-thickness: 2px; }
+      a:focus-visible, main:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+      main:focus { outline-offset: -2px; }
+      .skip { position: absolute; left: 1rem; top: -4rem; padding: 0.5rem 0.75rem; background: var(--card); }
+      .skip:focus { top: 0.5rem; }
+      .wrap { max-width: 72rem; margin: 0 auto; padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right)); }
+      header { border-bottom: 1px solid var(--border); }
+      header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.5rem; }
+      header a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+      .brand { color: var(--foreground); font-weight: 600; text-decoration: none; }
+      main { padding-block: 2.5rem 3rem; }
+      h1, h2 { line-height: 1.2; text-wrap: balance; letter-spacing: -0.015em; }
+      h1 { margin: 0 0 1rem; max-width: 22ch; font-size: clamp(1.75rem, 1.3rem + 2vw, 2.5rem); font-weight: 700; }
+      h2 { margin: 2.75rem 0 0.75rem; font-size: 1.375rem; font-weight: 600; }
+      p, li { max-width: 68ch; text-wrap: pretty; }
+      p { margin: 0 0 1rem; }
+      ul, ol { margin: 0; padding-left: 1.25rem; }
+      li { margin-bottom: 0.6rem; }
+      li::marker { color: var(--muted); }
+      .note { color: var(--muted); font-size: 0.9375rem; }
+      table { width: 100%; margin-bottom: 1.25rem; border-collapse: collapse; table-layout: fixed; font-size: 0.875rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+      th, td { padding: 0.75rem; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+      thead th { color: var(--muted); font-weight: 500; }
+      tbody th { font-weight: 600; }
+      tbody { background: var(--card); }
+      .own { background: var(--own); }
+      .ref { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.75rem; white-space: nowrap; }
+      .sources a { overflow-wrap: anywhere; }
+      footer { border-top: 1px solid var(--border); padding-block: 1.5rem; }
+      footer p { margin: 0; }
+      @media (max-width: 56rem) {
+        table, tbody, tr, tbody th, td { display: block; }
+        table { font-size: 0.9375rem; }
+        thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        tbody { background: none; }
+        tr { margin-bottom: 1rem; border: 1px solid var(--border); background: var(--card); }
+        tr.own { background: var(--own); }
+        tbody th { border: 0; border-bottom: 1px solid var(--border); font-size: 1.0625rem; }
+        td { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 0.75rem; border: 0; padding-block: 0.45rem; }
+        td::before { content: attr(data-label); color: var(--muted); }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="/" translate="no">DeltaBench</a>
+        <a href="/">Open the demo</a>
+      </div>
+    </header>
+    <main id="main" class="wrap" tabindex="-1">
+      <h1>How DeltaBench compares with paid trading journals</h1>
+      <p class="note">Checked on 26 December 2026. Prices and features of other products come from their own pages, linked below. We have not used those products ourselves, so this page reports only what their vendors say.</p>
+      <p>DeltaBench is a trading journal that shows you what each of your trading habits cost you. It has fewer features than the paid journals. Its reports flag small samples automatically.</p>
+      <h2 id="what-deltabench-does">What DeltaBench does</h2>
+      <ul>
+        <li>Each finding in the habit report links to the exact trades and journal notes behind it. One example is “trades tagged revenge”.</li>
+        <li>The report marks findings based on fewer than 3 trades as “too few” and those based on 3 to 29 trades as “low sample”. The app applies these labels automatically, and you cannot switch them off.</li>
+        <li>DeltaBench uses fixed formulas to calculate statistics from your fills. No language model produces a number.</li>
+        <li>The public demo runs in your browser on made-up data. You can try it without signing up, entering a card number or uploading anything.</li>
+        <li>In one click, you can export your trades, journal and attachment list as CSV files in a single zip.</li>
+        <li>The Docker Compose package runs the app and a Postgres database on your own machine. It needs no outside service.</li>
+        <li>DeltaBench reports statistics on your own past trades. It does not give trading advice or tell you what to trade.</li>
+      </ul>
+      <h2 id="what-deltabench-leaves-out">What DeltaBench leaves out</h2>
+      <ul>
+        <li>DeltaBench has no automatic broker sync. You import a file using one of the formats for NinjaTrader 8, Tradovate, Charles Schwab, Interactive Brokers Flex, thinkorswim and Webull, or map the columns of any other CSV. The five formats other than NinjaTrader 8 were built from each broker’s public documentation and have not yet been checked against real exports.</li>
+        <li>There is no chart replay or intraday chart. DeltaBench stores only end-of-day prices. For a trade held overnight, you see a daily chart with your entry and exit marked, if daily prices for that symbol are loaded. For a day trade, you see a list of fills without a chart.</li>
+        <li>The app does not call a language model. It can write a prompt for you to paste into an AI tool of your own. When you paste the answer back, DeltaBench checks it against your real numbers before accepting it.</li>
+        <li>You can install the web app on your phone’s home screen. There are no app store versions or shareable profile pages.</li>
+        <li>The full app is invite-only today, and its code is private. Only the demo is open to everyone.</li>
+      </ul>
+      <h2 id="side-by-side">Side by side</h2>
+      <table role="table" aria-labelledby="side-by-side">
+        <thead role="rowgroup">
+          <tr role="row"><th role="columnheader" scope="col">Journal</th><th role="columnheader" scope="col">Price</th><th role="columnheader" scope="col">Free plan or trial</th><th role="columnheader" scope="col">Getting trades in</th><th role="columnheader" scope="col">Replay</th><th role="columnheader" scope="col">AI</th></tr>
+        </thead>
+        <tbody role="rowgroup">
+          <tr role="row" class="own">
+            <th role="rowheader" scope="row" translate="no">DeltaBench</th>
+            <td role="cell" data-label="Price"><span>No price set; invite-only</span></td>
+            <td role="cell" data-label="Free plan or trial"><span>Public demo, no account</span></td>
+            <td role="cell" data-label="Getting trades in"><span>File import: 6 named formats and a column mapper</span></td>
+            <td role="cell" data-label="Replay"><span>None</span></td>
+            <td role="cell" data-label="AI"><span>None built in</span></td>
+          </tr>
+          <tr role="row">
+            <th role="rowheader" scope="row" translate="no">TradeZella</th>
+            <td role="cell" data-label="Price"><span>$35 or $59 a month; $315 or $531 a year <a class="ref" href="#source-1" aria-label="Source 1">[1]</a></span></td>
+            <td role="cell" data-label="Free plan or trial"><span>None stated on the pricing page <a class="ref" href="#source-1" aria-label="Source 1">[1]</a></span></td>
+            <td role="cell" data-label="Getting trades in"><span>“500+ brokers through auto-sync or CSV upload” <a class="ref" href="#source-2" aria-label="Source 2">[2]</a></span></td>
+            <td role="cell" data-label="Replay"><span>On the $59 plan <a class="ref" href="#source-1" aria-label="Source 1">[1]</a></span></td>
+            <td role="cell" data-label="AI"><span>Monthly AI credits on both plans <a class="ref" href="#source-1" aria-label="Source 1">[1]</a></span></td>
+          </tr>
+          <tr role="row">
+            <th role="rowheader" scope="row" translate="no">Tradervue</th>
+            <td role="cell" data-label="Price"><span>$29.95 or $49.95 a month <a class="ref" href="#source-3" aria-label="Source 3">[3]</a></span></td>
+            <td role="cell" data-label="Free plan or trial"><span>Trial for new users on paid plans; a free plan is mentioned, but its limits are not stated <a class="ref" href="#source-3" aria-label="Source 3">[3]</a></span></td>
+            <td role="cell" data-label="Getting trades in"><span>“80+ Trading Platform Integrations”; broker sync on both paid plans <a class="ref" href="#source-3" aria-label="Source 3">[3]</a><a class="ref" href="#source-4" aria-label="Source 4">[4]</a></span></td>
+            <td role="cell" data-label="Replay"><span>Not mentioned <a class="ref" href="#source-3" aria-label="Source 3">[3]</a><a class="ref" href="#source-4" aria-label="Source 4">[4]</a></span></td>
+            <td role="cell" data-label="AI"><span>Not mentioned <a class="ref" href="#source-3" aria-label="Source 3">[3]</a><a class="ref" href="#source-4" aria-label="Source 4">[4]</a></span></td>
+          </tr>
+          <tr role="row">
+            <th role="rowheader" scope="row" translate="no">TradesViz</th>
+            <td role="cell" data-label="Price"><span>Free plan; two paid plans (see note) <a class="ref" href="#source-5" aria-label="Source 5">[5]</a></span></td>
+            <td role="cell" data-label="Free plan or trial"><span>Free plan: 3,000 executions a month, one account, stocks only. 7-day trial on paid plans <a class="ref" href="#source-5" aria-label="Source 5">[5]</a></span></td>
+            <td role="cell" data-label="Getting trades in"><span>“250+ supported brokers and platforms, including 70+ auto-sync connections” <a class="ref" href="#source-6" aria-label="Source 6">[6]</a></span></td>
+            <td role="cell" data-label="Replay"><span>Full simulator with replay on the top plan; one market day of practice per day on every plan <a class="ref" href="#source-5" aria-label="Source 5">[5]</a><a class="ref" href="#source-6" aria-label="Source 6">[6]</a></span></td>
+            <td role="cell" data-label="AI"><span>On both paid plans <a class="ref" href="#source-6" aria-label="Source 6">[6]</a></span></td>
+          </tr>
+          <tr role="row">
+            <th role="rowheader" scope="row" translate="no">Edgewonk</th>
+            <td role="cell" data-label="Price"><span>$197 a year or $35 a month, one plan <a class="ref" href="#source-7" aria-label="Source 7">[7]</a></span></td>
+            <td role="cell" data-label="Free plan or trial"><span>None stated; 14-day money-back guarantee <a class="ref" href="#source-7" aria-label="Source 7">[7]</a></span></td>
+            <td role="cell" data-label="Getting trades in"><span>“200+ brokers supported”; auto-sync from Interactive Brokers, cTrader, OANDA, MetaTrader 4 and MetaTrader 5 <a class="ref" href="#source-8" aria-label="Source 8">[8]</a></span></td>
+            <td role="cell" data-label="Replay"><span>Not mentioned <a class="ref" href="#source-7" aria-label="Source 7">[7]</a><a class="ref" href="#source-8" aria-label="Source 8">[8]</a></span></td>
+            <td role="cell" data-label="AI"><span>Not mentioned <a class="ref" href="#source-7" aria-label="Source 7">[7]</a><a class="ref" href="#source-8" aria-label="Source 8">[8]</a></span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p>The prices are regular list prices in US dollars, before tax. TradeZella, TradesViz and Edgewonk were advertising discounts on the day we checked.</p>
+      <p>We left out TradesViz’s paid prices because its home page and pricing page gave different figures that day. See <a class="ref" href="#source-5" aria-label="Source 5">[5]</a> and <a class="ref" href="#source-6" aria-label="Source 6">[6]</a>.</p>
+      <p>“Not mentioned” means the pages we read did not say whether the product has the feature.</p>
+      <p>Self-hosting is not unique to DeltaBench. None of the four vendors’ pages above mention it, but TradeNote is an open-source journal under GPL-3.0 that runs on your own machine with Docker <a class="ref" href="#source-9" aria-label="Source 9">[9]</a>.</p>
+      <h2 id="which-one-fits">Which one fits</h2>
+      <p>If you want your trades to appear automatically, check which paid journals support sync with your broker. Some paid journals also let you replay a session bar by bar. DeltaBench does neither.</p>
+      <p>DeltaBench may suit you if you keep notes and want to trace each statistic back to the trades behind it. It also flags findings based on too few trades to draw a conclusion.</p>
+      <h2 id="sources">Sources</h2>
+      <p>All read on 26 December 2026.</p>
+      <ol class="sources">
+        <li id="source-1">TradeZella pricing: <a href="https://www.tradezella.com/pricing" rel="noopener">https://www.tradezella.com/pricing</a></li>
+        <li id="source-2">TradeZella home page: <a href="https://www.tradezella.com/" rel="noopener">https://www.tradezella.com/</a></li>
+        <li id="source-3">Tradervue pricing: <a href="https://www.tradervue.com/site/pricing/" rel="noopener">https://www.tradervue.com/site/pricing/</a></li>
+        <li id="source-4">Tradervue home page: <a href="https://www.tradervue.com/" rel="noopener">https://www.tradervue.com/</a></li>
+        <li id="source-5">TradesViz pricing: <a href="https://www.tradesviz.com/pricing/" rel="noopener">https://www.tradesviz.com/pricing/</a></li>
+        <li id="source-6">TradesViz home page: <a href="https://www.tradesviz.com/" rel="noopener">https://www.tradesviz.com/</a></li>
+        <li id="source-7">Edgewonk pricing: <a href="https://edgewonk.com/pricing" rel="noopener">https://edgewonk.com/pricing</a></li>
+        <li id="source-8">Edgewonk home page: <a href="https://edgewonk.com/" rel="noopener">https://edgewonk.com/</a></li>
+        <li id="source-9">TradeNote repository: <a href="https://github.com/Eleven-Trading/TradeNote" rel="noopener">https://github.com/Eleven-Trading/TradeNote</a></li>
+      </ol>
+    </main>
+    <footer>
+      <div class="wrap"><p class="note">Statistics on your own past trades. Not investment advice.</p></div>
+    </footer>
+  </body>
+</html>

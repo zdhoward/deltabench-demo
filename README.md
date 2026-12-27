@@ -2,9 +2,9 @@
 
 **Live App:** [https://deltabench.zachtech.ca](https://deltabench.zachtech.ca)
 
-**Walkthrough:** [90-second video](https://deltabench.zachtech.ca/walkthrough.mp4) · **How it's built:** [engineering write-up](docs/ENGINEERING.md)
+**Walkthrough:** [90-second video](https://deltabench.zachtech.ca/walkthrough.mp4) · **How it's built:** [engineering write-up](docs/ENGINEERING.md) · **Comparison:** [DeltaBench and paid trading journals](https://deltabench.zachtech.ca/compare)
 
-DeltaBench is an all-in-one trading journal, behavioral analytics engine, strategy validation workbench, and flexible long-term portfolio manager built for both active power users and newer traders learning disciplined habits. Every calculation runs deterministically in the browser using DeltaBench's pure TypeScript engines with **59 test files (566 unit tests)** and zero runtime backend calls.
+DeltaBench is an all-in-one trading journal, behavioral analytics engine, strategy validation workbench, and flexible long-term portfolio manager built for both active power users and newer traders learning disciplined habits. Every calculation runs deterministically in the browser using DeltaBench's pure TypeScript engines with **59 test files (569 unit tests)** and zero runtime backend calls.
 
 > **Disclaimer:** Live demo · sample data · not investment or tax advice · changes aren't saved. All market and watchlist bars are synthetic and deterministically generated.
 
@@ -63,7 +63,7 @@ The full multi-tenant application (auth, PostgreSQL persistence, 115 API routes,
 
 ## Pure Engine Modules & Test Suite
 
-All calculation engines live directly in `src/` with colocated Vitest suites (**59 test files, 566 tests**, ~1.5 s total runtime):
+All calculation engines live directly in `src/` with colocated Vitest suites (**59 test files, 569 tests**, ~1.5 s total runtime):
 
 | Module | Responsibility |
 |---|---|
@@ -95,7 +95,7 @@ All calculation engines live directly in `src/` with colocated Vitest suites (**
 
 ```bash
 npm install
-npm run qa      # pulls demo bundle, typechecks, runs all 566 tests, builds dist/, runs hygiene scan
+npm run qa      # pulls demo bundle, typechecks, runs all 569 tests, builds dist/, runs hygiene scan
 npm run dev     # starts local Vite dev server
 npm run build   # emits static dist/ ready for Cloudflare Pages
 ```

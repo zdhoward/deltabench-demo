@@ -15,6 +15,7 @@ import {
   Lightbulb,
   PieChart,
   RotateCcw,
+  Scale,
   Search,
   Settings2,
   Shield,
@@ -793,6 +794,17 @@ export function App() {
               >
                 <FileText className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                 How It&apos;s Built (Write-Up)
+              </a>
+
+              <a
+                href="/compare"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={closeMenus}
+                className={itemClass}
+              >
+                <Scale className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                Compare With Other Journals
               </a>
 
               <div className="border-t border-border pt-2">
